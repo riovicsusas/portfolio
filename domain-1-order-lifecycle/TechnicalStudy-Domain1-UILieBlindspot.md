@@ -2,17 +2,13 @@
 
 **Why a calm status label in Shopify Admin fooled operations on an expedited supplement order, how three hidden system gaps create interstate mis-shipments, and how a physical-lock coordinator replaced dashboard guesswork.**
 
-*Synapse Botanicals Systems Architecture | Order Lifecycle & Observability Investigation | Technical Study — Domain 1*
-
 ---
 
 ## The Short Version
 
-An order is 11 minutes old. Open Shopify Admin and the screen shows **`In Progress`**. Standard orders wait 15 minutes before reaching the warehouse, so anyone staring at that dashboard assumes there are four comfortable minutes left to fix a shipping typo.
+Order **#18404** is 11 minutes old, and Shopify Admin says **`In Progress`**. But expedited shipping sent it to Allentown's warehouse queue 72 seconds after checkout, leaving the address-change ticket 588 seconds inside the queue. In this modeled scenario, a proposed coordinator confirms a physical WMS lock, updates the address, and releases the order with the corrected destination.
 
-**That screen is lying by omission.** Behind one harmless `In Progress` badge hide three incompatible floor realities — waiting in a queue, dropped to a picking wave, or sealed inside a carton. Worse, paid expedited orders skip the 15-minute wait completely, and even direct warehouse API calls lie if you mistake an `HTTP 200 OK` receipt for a stopped conveyor belt.
-
-This investigation traces those three blindspots on Order **#18404**, shows how timing the failure exposed an 85.7% software validation bottleneck, and details the lock-verified coordinator that refuses to trust any status screen until the warehouse confirms the carton has physically stopped.
+This study explains why Shopify status, HTTP responses, and the standard 15-minute buffer can fail to reveal the warehouse's physical state. The incident timeline and financial impact are modeled; 34 coordinator checks ran locally, but no live Shopify or ShipBob integration was tested.
 
 ---
 
@@ -21,6 +17,8 @@ This investigation traces those three blindspots on Order **#18404**, shows how 
 - **Shopify:** the online storefront where customers buy and where operators read order status.
 - **3PL:** a third-party logistics partner storing and shipping stock (here, ShipBob nodes in Allentown, PA and Reno, NV).
 - **WMS:** the warehouse management system — floor software tracking queues, pick lists, and packing.
+- **Coordinator:** Synapse's modeled internal workflow for sequencing the Shopify hold, WMS lock verification, order mutation, and hold release.
+- **Synapse 3PL Adapter:** a modeled Synapse-owned integration component between the coordinator and ShipBob's WMS. It passes warehouse requests and returns queue and pick state; it is separate from Shopify.
 - **Wave:** a batch of 50 to 100 orders released to warehouse pickers at once.
 - **Hold:** a stop signal. Shopify has a storefront hold; the WMS has a physical queue lock. Setting one does not guarantee the other.
 - **PONR (Point of No Return):** the physical pick scan after which storefront edits can no longer intercept the box.
@@ -28,13 +26,19 @@ This investigation traces those three blindspots on Order **#18404**, shows how 
 - **Idempotency key:** a unique token ensuring retried deliveries never execute the same mutation twice.
 - **ATS (Available-to-Sell):** unreserved inventory available at a warehouse node.
 
+## Project Snapshot
+
+- **Sandbox:** Synapse Botanicals is the modeled merchant; Order #18404 and its timeline are scenario details, not production telemetry.
+- **My contribution:** Designed the lock-before-mutate workflow and implemented a local SQLite coordinator simulation with virtual WMS state. Validated it with 34 local functional checks covering operation ownership, cutoff races, uncertain outcomes, scoped hold release, and restart recovery.
+- **Evidence boundary:** The coordinator simulation and cost arithmetic run locally. Shopify/ShipBob integration, incident timings, and annual-loss figures are modeled, not production observations.
+
 Need a quick lookup table instead of the narrative? Jump to [Quick Reference](#quick-reference) near the end.
 
 ---
 
 ## 1. The Dashboard Said Safe. Allentown Already Had the Box.
 
-*How an 11-minute-old ticket revealed a blindspot between digital status screens and physical warehouse floors — and why a single missed label destroys $50.70 in contribution.*
+*An 11-minute-old ticket arrives, the screen says there is time, and the warehouse is already moving. Here is what happened next.*
 
 ### 1.1 Anatomy of a False-Positive Screen
 
@@ -50,7 +54,7 @@ Looking purely at the dashboard, nothing triggers an alarm:
 
 **Here is the truth that dashboard hid:** Order #18404 had left Shopify's cushion **9 minutes and 48 seconds earlier** (`10:04:12 EST`) and had already spent **588 seconds** inside Allentown's warehouse queue.
 
-A database write in Shopify is a **statement of intent**. A box rolling toward a pack station is a **physical fact**. Clicking *Save* in Admin never told Allentown anything. Stopping the Scranton label didn't happen when the storefront flashed green — it happened only because a lock-verified coordinator froze Allentown's floor queue for **133 seconds** (`10:14:00 → 10:16:13 EST`), confirmed the hold physically stuck before modifying a single field, and released only its own lock so the parcel rejoined the wave at `10:16:15 EST` with Binghamton ink ready.
+A database write in Shopify is a **statement of intent**. A box rolling toward a pack station is a **physical fact**. Clicking *Save* in Admin never told Allentown anything. Stopping the Scranton label didn't happen when the storefront flashed green saying the address change is confirmed — it happened because Synapse's proposed internal coordinator used its separate 3PL adapter to request and verify a physical Allentown queue lock before changing the address. From ticket receipt to WMS release confirmation, the hold-and-correction workflow took **133 seconds** (`10:14:00 → 10:16:13 EST`). The WMS lock was confirmed at `10:14:18`; **115 seconds** elapsed between that confirmation and release confirmation. The parcel rejoined the wave at `10:16:15 EST` with Binghamton ink ready.
 
 ```text
 STOREFRONT VIEW (What Support Saw at 10:14:00)
@@ -60,50 +64,44 @@ WAREHOUSE REALITY (Allentown Floor at 10:14:00)
   Dropped to WMS: 10:04:12 (72s post-checkout)  ·  Time in floor queue: 588s  ·  Wrong label 1 wave away ❌
 ```
 
-Why couldn't we simply accept rare mis-shipments when that screen is wrong? Because in ingestible supplements, you cannot restock a mis-delivered parcel.
+The correction succeeded, but the green checkmark was not what saved the order; the warehouse lock did.
 
-### 1.2 Why One Mis-Read Badge Leaks $50.70 Per Carton
+### 1.2 Reconstructing the Near-Miss: Where 133 Seconds Actually Went
+*The timestamped trace shows what happened after the ticket landed, and why the hold had to come before address validation.*
 
-Unlike sneakers or mugs, Synapse Botanicals sells dietary supplements regulated under **FDA 21 CFR Part 111, Subpart N**. Any returned supplement must be segregated and quarantined until quality control records a formal material review and disposition. Under sections `111.515–111.525`, QC salvage or reprocessing is technically regulated, and visual inspection alone never clears a product for resale.
+Order #18404 sat in **Stage 1 · In Queue** (`FO 6710448123901`, Allentown `LOC-PA-01`) when ticket `#T-10492` entered via Gorgias webhook at `10:14:00 EST`:
 
-Synapse also enforces a stricter **declared QA scrap policy**: returned supplements without verifiable handling and temperature history cannot go back into stock and must be destroyed after QA sign-off. Standard courier scans prove location, not trailer temperature. *(Federal rules mandate quarantine and review; Synapse's stricter internal policy requires the write-off.)*
+| Timestamp (EST) | Step | System / Domain | Action & Outcome | What It Means | Shopify Admin Still Shows |
+|---|---:|---|---|---|---|
+| **10:03:00** | T−11m | Shopify Checkout | Customer completes checkout for Order #18404, including $18 expedited shipping | The order enters the system; its 15-minute standard buffer would normally begin here. | `Unfulfilled` |
+| **10:04:12** | — | ShipBob WMS | Order drops to Allentown queue (Stage 1 starts) | After fraud checks cleared, expedited shipping bypassed the usual 15-minute buffer and sent the order to the warehouse queue. | `In Progress` |
+| **10:14:00** | T+0s | Gorgias | Ticket `#T-10492` received via webhook | The customer realizes the order still has his old Scranton address and asks support to change it. | `In Progress` |
+| **10:14:02** | +2s | Shopify Flow | Idempotency key `MUT-18404-ADDR` locked to operation | The system marks this as one change, so a duplicate ticket cannot start a second one. | `In Progress` |
+| **10:14:04** | +2s | Shopify Admin / Coordinator | Native `fulfillmentOrderHold` placed (`reason: INCORRECT_ADDRESS`); coordinator starts the WMS lock request through Synapse's 3PL adapter | Shopify pauses its own dispatch, but the coordinator must still get a physical warehouse lock. | `In Progress` |
+| **10:14:18** | +14s | Synapse 3PL Adapter / ShipBob WMS | Adapter reports physical lock confirmed (`SHIPMENT_ON_HOLD`, `#SB-948102`) | The WMS has confirmed the stop; the coordinator can safely continue. | `In Progress` |
+| **10:15:22** | +64s | USPS CASS | Standardization validates Binghamton ZIP+4 (`13901-3412`) | The new address is checked and given its complete postal code. | `In Progress` |
+| **10:15:30** | +8s | Shopify Admin | `orderUpdate` writes normalized destination (`$0.00` delta) | Shopify is updated with the validated address. | `In Progress` |
+| **10:16:00** | +30s | Coordinator | Verification + immutable timeline audit log | The system checks the change and records what happened. | `In Progress` |
+| **10:16:08** | +8s | Shopify Admin | `fulfillmentOrderReleaseHold` passes explicit `holdIds` | Shopify releases only the hold created for this address change. | `In Progress` |
+| **10:16:13** | +5s | ShipBob WMS | Adapter confirms transition to `READY_FOR_WAVE_BATCH` | The warehouse confirms the order can move again. | `In Progress` |
+| **10:16:15** | +2s | ShipBob WMS | Order re-enters wave queue carrying Binghamton label | It rejoins the warehouse queue with the corrected destination. | `In Progress` |
 
-Isolate one **$42.00 Focus Stick Pack (`SYN-FSTK-MY`, $8.50 COGS)** that ships to an old address, receives a full refund, and sends no replacement:
+**How the hold reaches the floor:** Shopify's native hold pauses Shopify dispatch; it does not stop ShipBob or send the physical lock by itself. The coordinator uses Synapse's 3PL adapter to request the WMS lock and check shipment state, proceeding only when it receives `SHIPMENT_ON_HOLD` with the required pick-state checks. For this modeled address-change path, checks are **ticket-triggered and shipment-scoped**: the adapter checks only the shipment tied to the active ticket, not every order in the sandbox. While the lock is pending, it checks with bounded backoff until confirmation or a configured timeout; if confirmation does not arrive, the coordinator leaves the operation `PENDING / UNKNOWN` and escalates rather than treating the timeout as a definite failure. The **14 seconds** above is the elapsed time from the Shopify hold to confirmed WMS lock, not the polling interval. Exact backoff and timeout values are configurable policy settings, not measurements from this staged trace. The roughly **15-minute** polling described in Section 2.1 is the warehouse's order-ingest cadence, not the adapter's lock-check cadence.
 
-```text
-┌──────────────────────────────────────────────────────────────────┐
-│          ONE MIS-SHIPPED CARTON · Focus Stick Pack 30-Pack       │
-├──────────────────────────────────────────────────────────────────┤
-│  DIRECT CASH DRAIN                                               │
-│    COGS written off (declared Synapse QA scrap policy) .. $ 8.50 │
-│    Outbound freight (unrecoverable) ..................... $ 6.50 │
-│    RTS reverse freight .................................. $ 7.20 │
-│    3PL quarantine & scrap fee ........................... $ 1.50 │
-│                                                          ─────── │
-│                                               CASH:       $23.70 │
-│                                                                  │
-│  LOST NORMAL CONTRIBUTION ($42.00 − $8.50 − $6.50) ...... $27.00 │
-│                                                          ─────── │
-│  TOTAL CONTRIBUTION DETERIORATION ....................... $50.70 │
-│                                                                  │
-│  $50.70 ÷ $42.00 retail = 120.7% of retail value                 │
-└──────────────────────────────────────────────────────────────────┘
-```
+*Timing: 18s from ticket receipt to WMS lock confirmation (`10:14:00 → 10:14:18`) + 115s from lock confirmation to release confirmation (`10:14:18 → 10:16:13`) = **133s from ticket receipt to release confirmation**. The order re-entered the wave queue 2s later, 135s after ticket receipt.*
 
-Excluding unlisted payment or handling charges, every wrong label wipes out **$23.70 in direct cash** and erases **$27.00 of earned contribution** — leaving the merchant **$50.70 worse off** (the **$42.00** refund plus **$8.70** in return logistics and quarantine fees).
+Breaking down the 133-second workflow by where the time was spent shows why intuitive sequencing fails:
 
-At a typical DTC scale of **1,000 orders/day** (`30,000/month`) and a **0.5% address error rate** (`150` monthly exception tickets), missing the warehouse hold under this unit model leaks:
+- **Warehouse API round trips — 19 seconds (14.3%):** `14s` to confirm the queue lock + `5s` to confirm hold release.
+- **Internal software work — 114 seconds (85.7%):** `64s` for USPS CASS validation (`48.1%`), `30s` coordinator audit logging (`22.6%`), `18s` Shopify GraphQL execution (`13.5%`), and `2s` webhook intake (`1.5%`).
 
-- **$3,555.00/month ($42,660.00/year)** in direct cash drain
-- **$7,605.00/month ($91,260.00/year)** in total contribution deterioration
-
-Once an investigation puts a **$91,260/year** price tag on an ambiguous UI badge, trusting screen intuition stops being acceptable.
+Look at that single largest number: **64 seconds of USPS CASS validation (`48.1%`) executed safely *behind* a verified queue lock at `10:14:18`**. If the integration had trusted Shopify's `In Progress` label, validated the Binghamton address *before* holding the order, and tried locking afterward, Order #18404 would have remained exposed to wave allocation for over an extra minute. **Freeze-First** pulls slow validation completely out of the race against warehouse batching — provided the WMS respects the hold, records who owns it, and rejects stale or competing mutations.
 
 ---
 
 ## 2. Uncovering the Three Blindspots
 
-*Investigating why Order #18404 looked harmless on screen exposed three distinct seams where storefront status, shipping queues, and HTTP replies decouple.*
+*The timeline showed the hold working. These three blindspots explain why the screen made the order look safe, why it reached the floor so early, and why a green API response alone could not have saved it.*
 
 ### 2.1 Blindspot 1: Five Physical Truths Compressed Into 'In Progress'
 
@@ -195,38 +193,50 @@ Investigating deeper showed that abandoning Shopify's UI and calling the WMS API
 
 ---
 
-## 3. Reconstructing the Near-Miss: Where 133 Seconds Actually Went
+## 3. Why One Mis-Read Badge Leaks $50.70 Per Carton
 
-*Before picking a fix, timing Order #18404 end-to-end uncovered why any workflow that validates addresses first and freezes second loses the race.*
+*Now that we have seen what happened and how the warehouse state escaped the screen, here is why a missed hold was not a harmless address typo.*
 
-### 3.1 Second-by-Second Reconstruction (`10:04:12` → `10:16:15`)
+Unlike sneakers or mugs, Synapse Botanicals sells dietary supplements regulated under **FDA 21 CFR Part 111, Subpart N**. Any returned supplement must be segregated and quarantined until quality control records a formal material review and disposition. Under sections `111.515–111.525`, QC salvage or reprocessing is technically regulated, and visual inspection alone never clears a product for resale.
 
-Order #18404 sat in **Stage 1 · In Queue** (`FO 6710448123901`, Allentown `LOC-PA-01`) when ticket `#T-10492` entered via Gorgias webhook at `10:14:00 EST`:
+Synapse also enforces a stricter **declared QA scrap policy**: returned supplements without verifiable handling and temperature history cannot go back into stock and must be destroyed after QA sign-off. Standard courier scans prove location, not trailer temperature. *(Federal rules mandate quarantine and review; Synapse's stricter internal policy requires the write-off.)*
 
-| Timestamp (EST) | Step | System / Domain | Action & Outcome | Clock |
-|---|---:|---|---|---|
-| **10:04:12** | — | ShipBob WMS | Order drops to Allentown queue (Stage 1 starts) | Warehouse |
-| **10:14:00** | T+0s | Gorgias | Ticket `#T-10492` received via webhook | Software |
-| **10:14:02** | +2s | Shopify Flow | Idempotency key `MUT-18404-ADDR` locked to operation | Software |
-| **10:14:04** | +2s | Shopify Admin | Native `fulfillmentOrderHold` placed (`reason: INCORRECT_ADDRESS`) | Software |
-| **10:14:18** | +14s | ShipBob WMS | Adapter confirms physical lock (`SHIPMENT_ON_HOLD`, `#SB-948102`) | **Warehouse API** |
-| **10:15:22** | +64s | USPS CASS | Standardization validates Binghamton ZIP+4 (`13901-3412`) | Software |
-| **10:15:30** | +8s | Shopify Admin | `orderUpdate` writes normalized destination (`$0.00` delta) | Software |
-| **10:16:00** | +30s | Coordinator | Verification + immutable timeline audit log | Software |
-| **10:16:08** | +8s | Shopify Admin | `fulfillmentOrderReleaseHold` passes explicit `holdIds` | Software |
-| **10:16:13** | +5s | ShipBob WMS | Adapter confirms transition to `READY_FOR_WAVE_BATCH` | **Warehouse API** |
-| **10:16:15** | +2s | ShipBob WMS | Order re-enters wave queue carrying Binghamton label | Warehouse |
+Isolate one **$42.00 Focus Stick Pack (`SYN-FSTK-MY`, $8.50 COGS)** that ships to an old address, receives a full refund, and sends no replacement:
 
-*Timestamp accounting: 18s freeze & lock acquisition (`10:14:00 → 10:14:18`) + 115s internal checks, edit & release (`10:14:18 → 10:16:13`) = **133s total freeze**. Measured to queue re-entry at `10:16:15`, total elapsed time is 135s; the final 2 seconds count as wave re-entry.*
+```text
+┌──────────────────────────────────────────────────────────────────┐
+│          ONE MIS-SHIPPED CARTON · Focus Stick Pack 30-Pack       │
+├──────────────────────────────────────────────────────────────────┤
+│  DIRECT CASH DRAIN                                               │
+│    COGS written off (declared Synapse QA scrap policy) .. $ 8.50 │
+│    Outbound freight (unrecoverable) ..................... $ 6.50 │
+│    RTS reverse freight .................................. $ 7.20 │
+│    3PL quarantine & scrap fee ........................... $ 1.50 │
+│                                                          ─────── │
+│                                               CASH:       $23.70 │
+│                                                                  │
+│  LOST NORMAL CONTRIBUTION ($42.00 − $8.50 − $6.50) ...... $27.00 │
+│                                                          ─────── │
+│  TOTAL CONTRIBUTION DETERIORATION ....................... $50.70 │
+│                                                                  │
+│  $50.70 ÷ $42.00 retail = 120.7% of retail value                 │
+└──────────────────────────────────────────────────────────────────┘
+```
 
-### 3.2 The 85.7% Bottleneck Discovery (`114s` Software vs. `19s` Warehouse)
+Excluding unlisted payment or handling charges, every wrong label wipes out **$23.70 in direct cash** and erases **$27.00 of earned contribution** — leaving the merchant **$50.70 worse off** (the **$42.00** refund plus **$8.70** in return logistics and quarantine fees).
 
-Splitting those 133 seconds by clock domain revealed why intuitive sequencing fails:
+**Modeled annual exposure, not observed loss:** Assuming a DTC operation of **1,000 orders/day** (`30,000/month`) and a **0.5% address-error rate** (`150` monthly exception tickets), missing the warehouse hold under this unit model produces an estimated:
 
-- **Warehouse API round trips — 19 seconds (14.3%):** `14s` to confirm the queue lock + `5s` to confirm hold release.
-- **Internal software work — 114 seconds (85.7%):** `64s` for USPS CASS validation (`48.1%`), `30s` coordinator audit logging (`22.6%`), `18s` Shopify GraphQL execution (`13.5%`), and `2s` webhook intake (`1.5%`).
+- **$3,555.00/month ($42,660.00/year)** in direct cash drain
+- **$7,605.00/month ($91,260.00/year)** in total contribution deterioration
 
-Look at that single largest number: **64 seconds of USPS CASS validation (`48.1%`) executed safely *behind* a verified queue lock at `10:14:18`**. If the integration had trusted Shopify's `In Progress` label, validated the Binghamton address *before* holding the order, and tried locking afterward, Order #18404 would have remained exposed to wave allocation for over an extra minute. **Freeze-First** pulls slow validation completely out of the race against warehouse batching — provided the WMS respects the hold, records who owns it, and rejects stale or competing mutations.
+These are scenario estimates, not observed losses or proven savings. Under the stated assumptions, the model puts a **$91,260/year** price tag on an ambiguous UI badge, making screen intuition an unacceptable control.
+
+### 3.1 The No-Return Option: Lower Cost, Less Control
+
+The merchant could refund the customer without paying to retrieve the mis-shipped carton. **21 CFR Section 111.510** requires a returned dietary supplement to be identified and quarantined once received, pending quality-control review and disposition; Sections 111.515–111.520 govern its destruction or other suitable disposal unless QC approves salvage or reprocessing. These returned-product rules do not themselves impose a blanket duty to retrieve every mis-shipped item or pay its reverse freight. ([21 CFR Part 111, Subpart N](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-111/subpart-N))
+
+Under this scenario's cost model, not retrieving the carton avoids **$8.70** in reverse freight and 3PL quarantine/scrap fees, reducing modeled deterioration from **$50.70 to $42.00**; the product cost and outbound freight are still lost. The tradeoff is that the product remains outside the manufacturer's control and could be used, resold, or tampered with. Retrieval can therefore be a product-integrity policy choice, even when these provisions do not require it. Separate safety, adverse-event, or recall facts may trigger other obligations and need their own review.
 
 ---
 
@@ -310,13 +320,26 @@ Route to UPS Delivery Intercept adapter`"]
 
 ---
 
-## 5. Verification & Evidence Boundary: What Ran vs. What Was Modeled
+## 5. Four Observability Rules — And the Takeaway
+
+Marcus Chen never heard about the two minutes his parcel waited in Allentown. His package landed cleanly in Binghamton, leaving only a timeline note and a 133-second hold-and-correction timeline. That quiet outcome depended on four rules:
+
+1. **Never gate on a flat status badge.** `In Progress` spans multiple physical stages; inspect actual queue and pick state at the WMS.
+2. **Confirm the lock, not the `200`.** Gateway receipts confirm network delivery, not floor freeze. Only `SHIPMENT_ON_HOLD` clears mutation.
+3. **Release only owned `holdIds`.** Explicit hold IDs keep address fixes from quietly erasing independent fraud or tax locks.
+4. **Fail closed past physical pick.** Once stock leaves the bin, stop mutating storefront state and hand off to carrier recovery and cGMP quarantine rules.
+
+> *"In a distributed system, database state is an aspiration; physical warehouse state is reality. The job of the integration layer is to ensure the aspiration never outruns the reality."*
+
+---
+
+## 6. Verification & Evidence Boundary: What Ran vs. What Was Modeled
 
 *Separating reproducible local coordinator checks from staged investigative modeling.*
 
 Order **#18404**'s 133-second timeline is a staged investigation trace. By contrast, the coordinator's claim ownership, cutoff barriers, `504` uncertainty reconciliation, selective `holdIds` release, and crash recovery all execute locally inside automated Node test harnesses *(links consolidated in [Appendix B](#appendix-b--cross-references--evidence-links))*.
 
-### 5.1 Executed vs. Staged Breakdown
+### 6.1 Executed vs. Staged Breakdown
 
 - **Executed locally — SQLite coordinator (`34/34 passed`):**
   1. *Atomic claims:* eligible hold triggers exactly one WMS-simulator effect; stale revisions rejected.
@@ -331,7 +354,7 @@ Order **#18404**'s 133-second timeline is a staged investigation trace. By contr
 - **Staged or modeled:** Order #18404's timeline (`10:04:12 → 10:16:15`), declared `21 CFR Part 111` scrap assumption, and modeled fee lines (`$1.50` quarantine, `$7.20` RTS, `$17.50` intercept).
 - **Not established:** Live Shopify/ShipBob API behavior, SQS delivery guarantees, cluster-wide locking, production wall-clock timings, physical trailer diversion, or live supplier contracts.
 
-### 5.2 Evidence Scope Matrix
+### 6.2 Evidence Scope Matrix
 
 | Component / Claim | Evidentiary Status | Verification Source | Scope Boundary |
 |---|---|---|---|
@@ -343,7 +366,7 @@ Order **#18404**'s 133-second timeline is a staged investigation trace. By contr
 | **FDA Part 111 scrap assumption & fee tariffs** | **Scenario policy** | Declared QA & cost rules | Not regulatory counsel or contract invoices |
 | **Live production latency, SQS delivery, vendor SLAs** | **Not established** | Architectural specification | No live external SLA measured |
 
-### 5.3 Reading the SQLite Coordinator Benchmark
+### 6.3 Reading the SQLite Coordinator Benchmark
 
 **Always cite the recorded report run in Appendix B rather than a remembered millisecond.** The harness exercises atomic claims and conditional shipment locks in Node's built-in SQLite (`--full` expands workloads to `10,000` attempts):
 
@@ -351,19 +374,6 @@ Order **#18404**'s 133-second timeline is a staged investigation trace. By contr
 - Every outcome remains in metrics, including pending, rejected, and unknown states — **response latency never equals confirmation latency**.
 - Two rows prove the core invariants directly: **100 duplicate deliveries produced exactly 50 business effects** (idempotency), and **20 post-cutoff attempts produced exactly 0 effects** (hard PONR barrier).
 - Local sub-millisecond SQLite timings are **not comparable** to staged 19s/114s workflow estimates and do not measure external USPS CASS or human review steps.
-
----
-
-## 6. Four Observability Rules — And the Takeaway
-
-1. **Never gate on a flat status badge.** `In Progress` spans multiple physical stages; inspect actual queue and pick state at the WMS.
-2. **Confirm the lock, not the `200`.** Gateway receipts confirm network delivery, not floor freeze. Only `SHIPMENT_ON_HOLD` clears mutation.
-3. **Release only owned `holdIds`.** Explicit hold IDs keep address fixes from quietly erasing independent fraud or tax locks.
-4. **Fail closed past physical pick.** Once stock leaves the bin, stop mutating storefront state and hand off to carrier recovery and cGMP quarantine rules.
-
-Marcus Chen never heard about the two minutes his parcel waited in Allentown. His package landed cleanly in Binghamton leaving only a timeline note and a 133-second lock trace. An honest integration layer is quiet when it works — because it refuses to let a comforting dashboard badge outrun physical reality on a warehouse floor.
-
-> *"In a distributed system, database state is an aspiration; physical warehouse state is reality. The job of the integration layer is to ensure the aspiration never outruns the reality."*
 
 ---
 
