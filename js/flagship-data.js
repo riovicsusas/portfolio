@@ -83,7 +83,7 @@ const FLAGSHIP_PROJECTS = [
     "filterCat": "routing",
     "loomDuration": "Technical Study",
     "image": "https://images.unsplash.com/photo-1578575437130-527eed3abbec?auto=format&fit=crop&w=1200&q=80",
-    "desc": "A Bethlehem, PA order follows the closest-stocked rule into two boxes ($22.90). Whole-basket allocation ships all three units from Reno for $14.60, saving $8.30 (36.2%) under the modeled rates.",
+    "desc": "Allentown has zero tincture stock, making Reno the sole source. The closest-stocked rule still creates two boxes ($22.90); whole-basket allocation ships all three units from Reno for $14.60, saving $8.30 (36.2%) under the modeled rates.",
     "tags": [
       "Multi-Node Routing",
       "Freight Waterfalls",

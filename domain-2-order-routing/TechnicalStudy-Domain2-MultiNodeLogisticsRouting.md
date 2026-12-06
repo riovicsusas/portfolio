@@ -1,8 +1,36 @@
-# Closest Isn’t Cheapest
+# Closest Isn't Cheapest
 
-**How an avoidable second carton drove fulfillment from $14.60 to $22.90; and consolidation recovered $8.30, a 36.2% saving against the split baseline**
+**How an avoidable second carton drove fulfillment from $14.60 to $22.90, and why checking the whole basket recovered $8.30, a 36.2% saving against the split baseline.**
 
 *Synapse Botanicals Systems Architecture | Logistics & Order Routing Engineering | Technical Study — Domain 2*
+
+---
+
+## The Short Version
+
+Sarah Jenkins places a three-unit order in Bethlehem, PA. Allentown sits only 12 miles away and holds the two stick packs, but it has **zero tincture stock**. **Reno is the sole facility with the Adaptogen Tincture**, and because it also has both stick packs, it can fulfill the complete three-unit basket. A closest-stocked, per-line routing rule ignored that basket-level fact and dispatched one local parcel plus one mandatory Reno parcel: **$22.90** total. Whole-basket allocation ships all three units from Reno in one parcel: **$14.60** total, saving **$8.30** or **36.2%**.
+
+The failure is not a software crash or an inventory outage. It is a routing heuristic that optimizes each SKU instead of the basket, ignores the fixed carton and handling penalty, and never asks whether one eligible node can fulfill the order in a single parcel.
+
+This study models the Bethlehem basket, a 500-order paired cohort, and a basket-first routing model. The basket, stock positions, zone rates, handling terms, and delivery-promise assumptions are declared inputs. The offline freight suite verified 15 checks with 0 failures and 1 carrier-rate/ZIP-zone skip.
+
+## Words You'll See
+
+- **ATP (Available-to-Promise):** unreserved inventory that a node can commit to an order.
+- **3PL:** a third-party logistics provider handling pick, pack, warehousing, and carrier handoff.
+- **Whole-basket routing:** assigning the entire order to one eligible fulfillment node instead of routing each line independently.
+- **Split shipment:** one customer order dispatched in multiple parcels, which adds handling and can add carrier postage.
+- **Landed fulfillment cost:** modeled carrier freight plus warehouse handling for one routing plan.
+- **Consolidation waterfall:** a staged decision: find complete-basket candidates, verify the delivery promise, compare costs, then retain an unavoidable split fallback.
+- **Stale ATP:** inventory that may already be reserved elsewhere but has not been refreshed in the routing cache.
+
+## Project Snapshot
+
+- **Sandbox:** Sarah Jenkins's Bethlehem basket and both routing plans are modeled scenarios, not a live merchant order.
+- **My contribution:** Built a basket-first routing specification, cost decomposition, consolidation bound, audit protocol, and paired 500-order sensitivity model.
+- **Evidence boundary:** The offline freight suite checks the fixture arithmetic and routing outcomes. Live carrier invoices, negotiated rates, real ATP feeds, package dimensions, and carrier-zone validation were not tested.
+
+Need a quick lookup table instead of the narrative? Jump to [Quick Reference](#quick-reference) near the end.
 
 ---
 
@@ -10,171 +38,183 @@
 
 ### 1.1 The Proximity Illusion: How Getting Closer Doubled the Invoice
 
-In multi-node e-commerce logistics, the most dangerous routing heuristic is the one that sounds like pure operational common sense: *ship every item from the nearest facility that has it in stock.*
+Customer **Sarah Jenkins** orders two **Focus Stick Packs** and one **Adaptogen Tincture** for Bethlehem, PA. The order-routing engine receives the full basket, but it evaluates each SKU as though the other items do not matter.
 
-When customer **Sarah Jenkins** (`sarah.jenkins@example.com`) placed an order for two *Focus Stick Packs (30-Pack)* and one *Adaptogen Tincture (60ml)* to her home in **Bethlehem, PA** (`18018`), the platform's order-routing engine executed its standard logic. Allentown (`LOC-PA-01`) sat just 12 miles away and held the stick packs in stock. Reno (`LOC-NV-02`) sat 2,400 miles away across the continent and held the tincture. Evaluating the customer's cart line-by-line, the proximity engine made the obvious geographic choice: route the sticks to Allentown (Zone 2) and the tincture to Reno (Zone 8).
+Following the proximity rule, Allentown (`LOC-PA-01`) is only 12 miles from Bethlehem and holds stick pack stock. Reno (`LOC-NV-02`) is 2,400 miles away, but it is the **sole facility that has the tincture** and also holds both stick packs. The per-line proximity rule therefore assigns the sticks to Allentown and the tincture to Reno. Every reservation succeeds, both labels print, and both cartons meet the modeled delivery promise, but the basket now requires two parcels.
 
-Every line item cleared stock reservation. Both shipping labels were generated without incident. Both cartons rolled off their respective conveyor belts, were inducted into carrier networks on time, and arrived at the customer's doorstep within the promised delivery SLA.
+Reno's tincture parcel is mandatory. The avoidance opportunity is that the two stick packs can be added to that same carton for only $0.80 of incremental pick labor. Instead, sending those sticks from Allentown adds a second corrugated box, warehouse handling, and a separate $5.40 carrier charge. The diagram compares the story's split allocation with the basket-first route.
 
-And the business lost **$8.30 on an order that should have generated a healthy contribution margin.**
+```mermaid
+flowchart LR
+    B["Bethlehem Basket<br>2 × Stick Packs<br>1 × Tincture"]
 
-By evaluating each line item in isolation, the routing algorithm treated geographic distance as the primary cost driver while remaining completely blind to the commercial physics of the shipping carton. The cross-country parcel from Reno was *already mandatory* because Reno was the sole facility stocking the tincture. Putting the two stick packs into that same Reno carton added a trivial **$0.80** in incremental warehouse pick labor. In contrast, dispatching the stick packs from nearby Allentown required an entirely separate corrugated carton, an additional warehouse base fulfillment toll, and a second commercial carrier postage charge—incurring a **$9.10** penalty just to ship from 12 miles away.
+    subgraph Inventory[Reservation-time inventory]
+        PA["Allentown · LOC-PA-01<br>2 sticks · 0 tinctures"]
+        NV["Reno · LOC-NV-02<br>2 sticks · 1 tincture"]
+    end
 
-In the final accounting, Allentown’s local parcel cost **$9.10** ($5.40 freight + $3.70 handling) and Reno’s cross-country parcel cost **$13.80** ($10.50 freight + $3.30 handling), producing a **$22.90** split fulfillment invoice. Consolidating all three units into a single Reno carton cost **$14.60** ($10.50 freight + $4.10 handling).
+    B --> PA
+    B --> NV
 
-The nearest warehouse was right down the road. Consolidated fulfillment saved **$8.30, or 36.2% of the $22.90 split cost**. Splitting cost 56.8% more than the $14.60 one-box plan.
+    PA -. "Closest for sticks" .-> P1["Parcel 1 · Allentown<br>2 sticks · $9.10"]
+    NV -. "Sole source for tincture" .-> P2["Parcel 2 · Reno · $13.80<br>1 tincture"]
 
-This failure mode is **split-shipment surcharge leakage**. The software did not crash, throw an exception, or drop an order. The failure materialized silently on the month-end carrier invoice as a physical package the business never needed to buy.
+    NV ==> P3["Consolidated Parcel · Reno<br>All 3 units · $14.60"]
 
-### 1.2 Executive Incident Matrix
+    P1 --> SPLIT["Split invoice · $22.90"]
+    P2 --> SPLIT
+    P3 --> SAVE["One-box invoice · $14.60<br>Save $8.30 (36.2%)"]
 
-| Parameter / Incident Dimension | Direct Impact / Incident Observation | Systemic & Financial Hazard |
-|---|---|---|
-| **Target Basket** | 2× Focus Stick Packs 30-Pack (`SYN-FSTK-MY`) + 1× Adaptogen Tincture 60ml (`SYN-TNCT-AM`), delivered to Sarah Jenkins in Bethlehem, PA (`18018`). Allentown has 2 sticks and 0 tinctures. Reno has 2 sticks and 1 tincture available. | Allentown is closer, but Reno alone has enough unreserved stock for the full basket. |
-| **Closest-Stocked Per-Line Routing** | Allentown ships the sticks (modeled Zone 2), and Reno ships the tincture (modeled Zone 8). Two parcels cost **$22.90**. | The rule chooses the nearest eligible warehouse for each item. It never asks if the Reno parcel can carry the sticks too. |
-| **Consolidated Waterfall Routing** | Reno passes the whole-basket stock check and meets the modeled delivery promise. One parcel costs **$14.60**. | The order avoids $5.40 in freight and $2.90 in handling. Net saving is **$8.30 (36.2%)**. |
-| **500-Order Cohort Exposure** | A separate cohort compares Model Alpha (157 splits / 31.4%) with Model Beta (41 splits / 8.2%): 657 vs. 541 parcels and $7,571.50 vs. $6,574.10 in modeled costs. | The declared cohort inputs imply **$997.40** in savings ($1.9948 per order), or **$728,102.00/year** if that difference holds at 1,000 orders per day. |
-
-### 1.3 The Two Plans Side by Side
-
-```text
-OPTION A: CLOSEST STOCK PER LINE (2 PARCELS) ─► $22.90
-┌─────────────────────────────────┐ ┌─────────────────────────────────┐
-│ Parcel 1: Allentown (Zone 2)    │ │ Parcel 2: Reno (Zone 8)         │
-│ 2x Focus Stick Packs            │ │ 1x Adaptogen Tincture           │
-│ Carrier Freight:          $5.40 │ │ Carrier Freight:         $10.50 │
-│ 3PL Handling:             $3.70 │ │ 3PL Handling:             $3.30 │
-│ Subtotal:                 $9.10 │ │ Subtotal:                $13.80 │
-└─────────────────────────────────┘ └─────────────────────────────────┘
-
-OPTION B: CONSOLIDATED WATERFALL (1 PARCEL) ───► $14.60  (-$8.30 / -36.2%)
-┌───────────────────────────────────────────────────────────────────┐
-│ Single Consolidated Parcel: Reno (Zone 8)                         │
-│ 1x Adaptogen Tincture + 2x Focus Stick Packs                      │
-│ Carrier Freight:                                           $10.50 │
-│ 3PL Handling ($2.90 + 3 × $0.40):                           $4.10 │
-│ Total Landed Cost:                                         $14.60 │
-└───────────────────────────────────────────────────────────────────┘
+    style P1 fill:#fff3cd,stroke:#ffc107,stroke-width:2px
+    style P2 fill:#f8d7da,stroke:#dc3545,stroke-width:2px
+    style P3 fill:#d4edda,stroke:#28a745,stroke-width:2px
+    style SPLIT fill:#f8d7da,stroke:#dc3545,stroke-width:2px
+    style SAVE fill:#d4edda,stroke:#28a745,stroke-width:2px
 ```
 
-> [!CAUTION]
-> **Modeled Scenario Boundary**: The basket, available stock, rates, and zone buckets are declared inputs. The three units fit in one box, both plans meet the same delivery promise, and Reno’s modeled $10.50 freight applies to either box. Section 12 documents what the offline suite checks.
+The closest-stocked rule creates two parcels because Allentown is selected for the sticks and Reno is mandatory for the tincture. Consolidating the sticks into the already-required Reno parcel removes a second carton, $5.40 in freight, and $2.90 in handling. This is **split-shipment surcharge leakage**: avoidable cost created through routing logic, despite a successful modeled delivery. Both plans preserve the same modeled delivery promise.
 
-The routing engine didn't fail because of an unhandled exception or an inventory outage. It failed because it was blind to contractual physics: in modern 3PL rate schedules, injecting an extra corrugated carton into a distribution network costs far more than carrier mileage across state lines. To understand why proximity misled the algorithm, we must dissect the contractual rate cards governing warehouse labor and freight.
+> [!CAUTION]
+> **Modeled Scenario Boundary**: The basket, stock, rates, and zone buckets are declared inputs. The three units fit in one box, both plans meet the same delivery promise, and Reno’s modeled $10.50 freight applies to either plan. Section 10 documents what the offline suite checks.
+
+The routing engine didn't fail because of an unhandled exception or an inventory outage. It failed because it was blind to contractual physics: in modern 3PL fee structures, injecting an extra corrugated carton into a distribution network costs far more than carrier mileage across state lines. To understand why proximity misled the algorithm, we must dissect the fee structures governing warehouse labor and freight.
 
 ---
 
 ## 2. Why Cardboard Beats Mileage: The 3PL Rate Card and Carrier Tariffs
 
-*The fee model behind every routing decision, reduced to one formula, and why a second parcel always adds a fixed $2.90 in handling.*
+*The first task is to distinguish where the money comes from: one part is warehouse and carton handling, and the other is carrier postage. This section calculates both, then combines them into landed fulfillment cost.*
 
-### 2.1 Benchmark Scenario Profile & Key Variables
+The modeled routing decision has two kinds of cost:
 
-| Parameter / Variable | Scenario Specification | Operational Role in Routing Decision |
-|---|---|---|
-| **Customer Profile** | Sarah Jenkins (`sarah.jenkins@example.com`) | Destination: Bethlehem, PA (`18018`), ordering a 3-unit benchmark basket. |
-| **Target Basket** | 2× Focus Sticks (`SYN-FSTK-MY`) + 1× Tincture (`SYN-TNCT-AM`) | Multi-category order requiring cross-facility inventory resolution. |
-| **Fulfillment Nodes** | `LOC-PA-01` (Allentown, PA) & `LOC-NV-02` (Reno, NV) | Regional nodes under common 3PL (ShipBob) contractual pricing. |
-| **Available-to-Promise (ATP)** | Allentown: 2 Sticks / 0 Tinctures; Reno: 2 Sticks / 1 Tincture | Physical stock layout forcing an allocation decision. |
-| **Contractual Handling Model** | $\text{Handling}(P, U) = \$2.90P + \$0.40U$ | Every additional parcel incurs an irreducible $\$2.90$ fixed fee. |
+1. **Warehouse handling**, charged by the 3PL for the parcel and its picked units.
+2. **Carrier freight**, charged for moving each parcel from its fulfillment node to Bethlehem.
 
-### 2.2 Network Topology & Inventory Availability Profile
+$$\text{Landed Fulfillment Cost}=\text{Warehouse Handling}+\text{Carrier Freight}$$
 
-Both nodes can distribute all 12 catalog variants. Replenishment determines what each one can ship today. The Bethlehem fixture gives Allentown the two stick packs but no tincture. Reno can reserve the entire order.
+Those two costs are independent in this scenario. Consolidating units does not change the units themselves or the Reno freight assumption, but it does remove one parcel. The value of this section is to show exactly how much the removed parcel costs.
 
-| Node | Proximity to Bethlehem | Stick packs available | Tinctures available | Can fill basket? |
-|---|---|---:|---:|---|
-| Allentown, PA (`LOC-PA-01`) | Closest, modeled Zone 2 | 2 | 0 | No |
-| Reno, NV (`LOC-NV-02`) | Farther, modeled Zone 8 | 2 | 1 | Yes |
+### 2.1 Reading the 3PL Handling Fee Structure
 
-```mermaid
-flowchart LR
-    PA["**LOC-PA-01**
-    Allentown, PA
-    ─────────────────
-    Primary East & Midwest Hub
-    Carrier: USPS / UPS
-    Active On-Hand Inventory:
-    Focus Stick Packs, Tumblers, Whisks"]
+The 3PL billing model has three price components:
 
-    NV["**LOC-NV-02**
-    Reno, NV
-    ─────────────────
-    Primary West & Mountain Hub
-    Carrier: USPS / FedEx / UPS
-    Active On-Hand Inventory:
-    Full Catalog (Tinctures & Bundles staged here)"]
+| Component | Declared Price | What It Represents |
+|---|---:|---|
+| Base order fulfillment | $2.50 | Warehouse order-processing charge for a parcel |
+| Packaging and corrugate | $0.80 | Box and packaging material |
+| Extra unit pick | $0.40 each | Labor for every unit after the first unit in the parcel |
 
-    PA <-->|"Cross-Dock Replenishment"| NV
-```
+The base and packaging charges occur once per parcel. Together, they make the **$3.30 first-pick cost** of one parcel:
 
-With inventory positioned across both nodes, the physical layout meets the commercial rate card. The economic viability of any routing decision hinges entirely on the contract governing warehouse pick and pack operations.
+$$\$2.50 + \$0.80 = \$3.30$$
 
-### 2.3 Scenario Handling Fee Structure
+After the first physical unit, each additional unit adds $0.40 in pick labor. This is why a one-unit parcel costs $3.30, a two-unit parcel costs $3.70, and a three-unit parcel costs $4.10:
 
-The economic model utilizes the following 3PL rate card. These figures represent commercial baseline inputs:
+| Parcel Contents | Calculation | Total Handling |
+|---|---|---:|
+| 1 unit | $3.30 base + 0 extra picks | **$3.30** |
+| 2 units | $3.30 base + 1 × $0.40 extra pick | **$3.70** |
+| 3 units | $3.30 base + 2 × $0.40 extra picks | **$4.10** |
 
-| Fee Component | Reno Consolidated Box (3 units) | Allentown Stick Box (2 units) | Reno Tincture Box (1 unit) | Total Split Cost |
-|---|---:|---:|---:|---:|
-| **Base Order Fulfillment** | $2.50 | $2.50 | $2.50 | $5.00 |
-| **Packaging & Corrugate** | $0.80 | $0.80 | $0.80 | $1.60 |
-| **Additional Pick Fee** | $0.80 (2 extra picks @ $0.40) | $0.40 (1 extra pick @ $0.40) | $0.00 (first pick included) | $0.40 |
-| **Total 3PL Handling** | **$4.10** | **$3.70** | **$3.30** | **$7.00 (+$2.90 penalty)** |
+These values are intentionally easy to check. The parcel number is what creates the $3.30 base cost; the unit count is what creates the extra $0.40 pick charges.
 
-#### Mathematical Handling Decomposition
+#### Apply the Fee Structure to the Bethlehem Basket
 
-The first pick in every parcel is bundled into the base fulfillment fee; only picks after the first carry the $0.40 charge. This fee structure collapses algebraically into an exact two-term equation:
+The closest-stocked plan has two parcels:
 
-$$\text{Fixed Parcel Overhead} = \$2.50 \text{ (base)} + \$0.80 \text{ (corrugate)} = \$3.30 \text{ (first pick included)}$$
+- **Allentown parcel:** 2 Focus Stick Packs
+  - $3.30 for the first unit and parcel
+  - $0.40 for the second unit
+  - Handling: **$3.70**
+- **Reno parcel:** 1 Adaptogen Tincture
+  - $3.30 for the one-unit parcel
+  - No extra unit charge
+  - Handling: **$3.30**
+- **Split total:** $3.70 + $3.30 = **$7.00 handling**
 
-$$\text{Variable Pick Labor} = \$0.40 \text{ for each unit picked after the first in each parcel}$$
+The consolidated plan has one parcel from Reno containing all three units:
 
-$$\text{Handling}(P, U) = \$3.30 \times P + \$0.40 \times (U - P) = \$3.30P + \$0.40U - \$0.40P = \mathbf{\$2.90P + \$0.40U}$$
+- $3.30 for the parcel and first unit
+- $0.40 for the second unit
+- $0.40 for the third unit
+- **Handling: $3.30 + $0.80 = $4.10**
 
-> **Price the scenario's carton.** The $2.90P + $0.40U equation governs this routing fixture, including its tincture parcel. For the Bethlehem basket, handling totals $7.00 for two parcels or $4.10 for one parcel. Treat these as declared scenario calculations, not live warehouse charges.
+The handling equation summarizes the same calculation:
 
-Where:
-- `P` is the total count of dispatched outbound parcels.
-- `U` is the total count of physical units picked across all parcels.
-- The \$2.90 coefficient is not the sum of base and corrugate (\$3.30). It is \$3.30 less the \$0.40 credit that the per-unit term would otherwise assess for each parcel's first pick (which the schedule waives).
+$$\text{Handling}(P,U)=\$2.90P+\$0.40U$$
 
-This rate card gives $3.30 handling for a single parcel with one physical unit and $4.10 for a single parcel with three units.
+Here, `P` is the number of parcels and `U` is the number of physical units. The compact equation comes from treating the first-unit charge in $3.30 as a credit to the per-unit term:
 
-Checking the rate card against the formula:
+$$\$3.30P+\$0.40(U-P)=\$2.90P+\$0.40U$$
 
-| Parcel Configuration | Parcels (`P`) | Units (`U`) | `Handling = $2.90P + $0.40U` |
+For the split basket, `P = 2` and `U = 3`, so handling is **$7.00**. For the consolidated basket, `P = 1` and `U = 3`, so handling is **$4.10**. Because both plans pick the same three units, the $0.40 per-unit term cancels when the plans are compared. The difference is the parcel term:
+
+$$\$7.00-\$4.10=\$2.90$$
+
+In other words, under this fee structure, every extra parcel adds **$2.90 of handling**. These are declared fixture assumptions, not live 3PL charges.
+
+### 2.2 Reading the Carrier Lane Table
+
+The 3PL handling is one cost. Carrier freight is a second cost based on the origin, destination, and service level.
+
+For the Bethlehem fixture, the modeled Ground Advantage lanes are:
+
+| Fulfillment Lane | Modeled Zone | Ground Advantage Freight |
+|---|---|---:|
+| Allentown → Bethlehem | Zone 2 | $5.40 |
+| Reno → Bethlehem | Zone 8 | $10.50 |
+
+Priority Mail uses different modeled rates:
+
+| Fulfillment Lane | Modeled Zone | Priority Mail Freight |
+|---|---|---:|
+| Allentown → Bethlehem | Zone 2 | $7.80 |
+| Reno → Bethlehem | Zone 8 | $15.20 |
+
+The important difference in this fixture is that the Allentown lane is local and the Reno lane is cross-country. In the Ground Advantage comparison:
+
+- The Allentown local parcel costs $5.40.
+- The Reno cross-country parcel costs $10.50.
+- The split incurs both charges.
+- The consolidated plan incurs only the Reno charge.
+
+This fixture assumes that adding two stick packs to the Reno parcel does not change the $10.50 Reno freight. It also assumes that the package remains within the modeled service, weight, and dimensional limits. Section 10 identifies these as declared scenario boundaries rather than carrier-confirmed values.
+
+### 2.3 Combining Handling and Freight into Landed Cost
+
+The plan's landed fulfillment cost is:
+
+$$\text{Landed Cost}=\text{3PL Handling}+\text{Carrier Freight}$$
+
+#### Split Plan
+
+The split plan dispatches two cartons:
+
+| Split Parcel | Handling | Carrier Freight | Parcel Cost |
 |---|---:|---:|---:|
-| 1 parcel, 1 unit | 1 | 1 | \$2.90 × 1 + \$0.40 × 1 = **\$3.30** |
-| 1 parcel, 2 units | 1 | 2 | \$2.90 × 1 + \$0.40 × 2 = **\$3.70** |
-| 1 parcel, 3 units | 1 | 3 | \$2.90 × 1 + \$0.40 × 3 = **\$4.10** |
-| 2 parcels, 3 units (1 + 2) | 2 | 3 | \$2.90 × 2 + \$0.40 × 3 = **\$7.00** |
+| Allentown, 2 stick packs | $3.70 | $5.40 | $9.10 |
+| Reno, 1 tincture | $3.30 | $10.50 | $13.80 |
+| **Split Total** | **$7.00** | **$15.90** | **$22.90** |
 
-Now compare the same customer basket fulfilled as a split versus a consolidated shipment. Because the exact same physical units are picked in both scenarios, **the variable pick labor term cancels out completely**:
+#### Consolidated Plan
 
-$$\Delta \text{Handling} = \text{Handling}_{\text{split}} - \text{Handling}_{\text{consolidated}} = \$2.90 \times (P_{\text{split}} - P_{\text{consolidated}}) + \$0.40 \times (U - U) = \mathbf{\$2.90 \times (P_{\text{split}} - P_{\text{consolidated}})}$$
+The consolidated plan dispatches one Reno carton with all three units:
 
-$$\text{Check: } \$7.00 - \$4.10 = \mathbf{\$2.90}$$
+| Consolidated Parcel | Handling | Carrier Freight | Parcel Cost |
+|---|---:|---:|---:|
+| Reno, 3 units | $4.10 | $10.50 | **$14.60** |
 
-Under this fee schedule, splitting the same units adds **$2.90 in handling per additional parcel**. Carrier charges are accounted for separately.
+#### Why the Consolidated Plan Saves $8.30
 
-### 2.4 Carrier Tariffs: The Myth of the Expensive Cross-Country Mile
+The split plan and consolidated plan contain the same units and preserve the same modeled delivery promise. The difference is one extra parcel and therefore two kinds of avoided cost:
 
-The modeled rate card assigns $5.40 to Allentown’s local lane and $10.50 to Reno’s cross-country lane. The zone labels describe the fixture. The model holds freight per lane constant when the Reno parcel goes from one unit to three.
+- Handling: $7.00 split minus $4.10 consolidated = **$2.90**
+- Freight: $15.90 split minus $10.50 consolidated = **$5.40**
+- Total landed-cost difference: $2.90 + $5.40 = **$8.30**
 
-| Modeled Zone | Distance Band Used in Model | Ground Advantage Scenario Rate | Priority Mail Scenario Rate |
-|---|---|---|---|
-| **Zones 1–2** | 0 – 150 miles | $5.40 | $7.80 |
-| **Zone 3** | 151 – 300 miles | $5.85 | $8.40 |
-| **Zone 4** | 301 – 600 miles | $6.40 | $9.10 |
-| **Zone 5** | 601 – 1,000 miles | $7.20 | $10.40 |
-| **Zone 6** | 1,001 – 1,400 miles | $8.10 | $11.80 |
-| **Zone 7** | 1,401 – 1,800 miles | $9.20 | $13.50 |
-| **Zone 8** | 1,801+ miles (Cross-Country) | $10.50 | $15.20 |
+$$\$22.90-\$14.60=\mathbf{\$8.30}$$
 
-> [!NOTE]
-> **Cross-Reference: Capstone Order #35070 Sourcing vs. State Failure**: Order #35070 illustrates an address-state race condition rather than an allocation mistake. Its bundle was stocked in Reno (`LOC-NV-02`) and remained allocated there, but the warehouse shipped to Philadelphia after the customer updated to San Francisco. The Capstone models **$7.20** in ground freight for the original Philadelphia leg and **$14.80** in expedited freight for the replacement, totaling $22.00 across the two outbound legs ($7.60 service-level delta). Return freight adds $8.40, totaling $30.40 in cumulative carrier charges before handling, intercept, and scrap costs. See [Capstone Section 7.1](../capstone/TechnicalStudy-Capstone-AsynchronousOrderMutation.md#71-baseline-vs-dual-fulfillment-recovery-ledger) for the complete recovery ledger.
-
-With the contractual physics established—a guaranteed $2.90 handling penalty plus independent carrier postage for every extra box—we can now trace Sarah Jenkins's Bethlehem order through the two divergent routing engines.
+The savings are not a claim that Reno's cross-country mile is free or that every warehouse has identical pricing. They apply only to the declared fixture: fixed handling terms, fixed lane rates, equal delivery promises, and a Reno package that can carry all three units without re-rating.
 
 ---
 
@@ -186,43 +226,38 @@ From Bethlehem, PA, Allentown is the nearer warehouse (modeled Zone 2). Reno is 
 
 ### 3.1 Routing Decision Trace
 
-| Step | Evaluation Stage | Closest-Stocked Per-Line Policy | Consolidated Waterfall Policy |
-|---|---|---|---|
-| **1** | **Order Ingestion** | Bethlehem, PA. 2× Focus Stick Packs and 1× Tincture. | Same destination and basket. |
-| **2** | **Stock Discovery** | Allentown has 2 sticks and 0 tinctures. Reno has 2 sticks and 1 tincture. | Same unreserved stock at both warehouses. |
-| **3** | **Sticks** | Both locations qualify. Allentown is closer and gets the line. | Keep the sticks with the tincture while checking which node can cover all three units. |
-| **4** | **Tincture and Full-Basket Check** | Reno is the only eligible location for the tincture and gets the line. | Reno alone can cover all three units and meet the modeled delivery promise. No proximity tie-break is needed. |
-| **5** | **Execution Outcome** | **Two parcels.** One local, one cross-country. | **One parcel.** All three units ship from Reno. |
+Both routing policies start with the same facts: Sarah's basket has 3 units, Allentown holds 2 sticks and no tincture, and Reno holds 2 sticks and the only available tincture.
 
-### 3.2 Full Cost Ledger Breakdown
+```mermaid
+flowchart TD
+    START["Bethlehem basket<br>2 sticks + 1 tincture"] --> SPLIT{"Closest-stocked policy"}
+    START --> CONSOL{"Whole-basket policy"}
 
-```text
-OPTION A: CLOSEST-STOCKED SPLIT (Two Parcels)
-  Parcel 1: Allentown, PA to Bethlehem, PA (Modeled Zone 2, 2 Stick Packs)
-    Carrier Freight:                                         $5.40
-    3PL Handling ($3.30 incl. first pick + $0.40):            $3.70
-    Parcel 1 Subtotal:                                        $9.10
+    SPLIT --> STICKS["Send sticks from closer Allentown"]
+    STICKS --> TINCTURE["Send tincture from sole-source Reno"]
+    TINCTURE --> TWO["Result: 2 parcels<br>Allentown $9.10 + Reno $13.80<br>Total: $22.90"]
 
-  Parcel 2: Reno, NV to Bethlehem, PA (Modeled Zone 8, 1 Tincture)
-    Carrier Freight:                                        $10.50
-    3PL Handling ($3.30 incl. first pick):                    $3.30
-    Parcel 2 Subtotal:                                       $13.80
-  ────────────────────────────────────────────────────────────────
-  TOTAL SPLIT LANDED FULFILLMENT:                            $22.90
+    CONSOL --> BASKET["Can one node reserve all 3 units?"]
+    BASKET --> RENO["Reno qualifies<br>2 sticks + 1 tincture"]
+    RENO --> PROMISE["Verify one-box size and delivery promise"]
+    PROMISE --> ONE["Result: 1 parcel from Reno<br>Total: $14.60"]
 
-OPTION B: CONSOLIDATED (One Parcel from Reno)
-  Single Parcel: Reno, NV to Bethlehem, PA (Modeled Zone 8, 3 Units)
-    Carrier Freight:                                        $10.50
-    3PL Handling ($3.30 incl. first pick + 2 × $0.40):        $4.10
-  ────────────────────────────────────────────────────────────────
-  TOTAL CONSOLIDATED LANDED FULFILLMENT:                     $14.60
+    TWO --> WHY["One extra carton adds handling and local freight"]
+    ONE --> SAVE["Avoid $8.30 in modeled landed cost"]
 
-NET CONSOLIDATION ADVANTAGE: $22.90 − $14.60 = $8.30 SAVED (36.2% LOWER)
+    style TWO fill:#f8d7da,stroke:#dc3545,stroke-width:2px
+    style ONE fill:#d4edda,stroke:#28a745,stroke-width:2px
+    style SAVE fill:#d4edda,stroke:#28a745,stroke-width:2px
 ```
 
-The Reno leg is already required. The two sticks add $0.80 in pick labor to that box and remove the entire $9.10 Allentown parcel. Across the order, that is $5.40 less postage and $2.90 less handling. If the bigger Reno box re-rates, compare the increase in postage with the $8.30 saving and verify the delivery promise before assigning the basket.
+The difference is not in inventory. Reno is mandatory in both paths because Allentown has no tincture. The difference is the question the engine asks:
 
-### 3.3 The Decision as an Auditable Record
+- **Closest-stocked policy:** “Where is the nearest location for each SKU?” This sends the sticks to Allentown and the tincture to Reno.
+- **Whole-basket policy:** “Can one location fulfill the complete basket at the required promise?” Reno qualifies, so both stick packs remain with the tincture in one carton.
+
+The trace therefore ends in two materially different operational outcomes despite identical stock. The per-line policy buys a second parcel, while the whole-basket policy pays for only the already-required Reno parcel.
+
+### 3.2 The Decision as an Auditable Record
 
 To guarantee financial traceability, every routing decision must emit an auditable JSON event logging both the chosen routing vector and the counterfactual alternative rejected by the engine:
 
@@ -240,106 +275,124 @@ To guarantee financial traceability, every routing decision must emit an auditab
     "modeled_zone_from_allentown": 2,
     "modeled_zone_from_reno": 8
   },
-  "waterfall_trace": {
-    "tier_1_consolidation_candidates": ["LOC-NV-02"],
-    "tier_2_delivery_promise_met": true,
-    "tier_2_one_box_cost_cents": 1460,
-    "tier_2_split_cost_cents": 2290,
-    "tier_3_split_fallback_triggered": false
+  "currency": "USD",
+  "routing_trace": {
+    "consolidation_candidates": ["LOC-NV-02"],
+    "delivery_promise_met": true,
+    "one_box_cost": {"amount": "14.60", "cents": 1460},
+    "split_cost": {"amount": "22.90", "cents": 2290},
+    "split_fallback_triggered": false
   },
   "decision": {
     "action": "ROUTE_ALL_TO_LOC-NV-02",
     "total_parcels": 1,
-    "modeled_landed_cost_cents": 1460
+    "modeled_landed_cost": {"amount": "14.60", "cents": 1460}
   },
   "rejected_counterfactual": {
     "policy": "closest_stocked_node_per_line",
     "stick_pack_node": "LOC-PA-01",
     "tincture_node": "LOC-NV-02",
     "total_parcels": 2,
-    "modeled_landed_cost_cents": 2290,
-    "modeled_savings_cents": 830
+    "modeled_landed_cost": {"amount": "22.90", "cents": 2290},
+    "modeled_savings": {"amount": "8.30", "cents": 830}
   }
 }
 ```
 
 Logging the alternative gives operations and finance a ledger they can audit. They can see why Allentown was a valid choice for the sticks and how much consolidating avoided under the recorded assumptions.
 
-Saving $8.30 on a single basket in Bethlehem proves the concept for Zone 2 versus Zone 8 Ground Advantage. But can an unconstrained split shipment ever be cheaper than consolidation under commercial postal rate cards? What happens if the cross-country Reno leg requires expedited air postage? The **Consolidation Bound** provides the mathematical answer.
+Saving $8.30 on a single basket in Bethlehem proves the concept for Zone 2 versus Zone 8 Ground Advantage. The next section tests whether that answer changes when Reno requires faster or more expensive postage.
 
 ---
 
-## 4. The Consolidation Bound: When the Second Carton Costs More Than the Distance
+## 4. When Does Consolidation Stop Winning?
 
-*Why consolidation wins under the declared rates and equal delivery promises, and where package re-rating or service constraints can reverse the decision.*
+*This section asks how expensive the Reno lane or service level has to become before a split shipment is cheaper.*
 
-### 4.1 The Consolidation Bound Under Fixed Rates
+### 4.1 Read These Terms First
 
-The bound tests the declared three-unit basket against a split deliberately favored by geography: both split parcels travel locally to Zone 2, while the consolidated carton travels cross-country to Zone 8. Hold package rates, handling terms, and the delivery promise constant. Under those inputs, the second carton costs more than the zone premium.
+**Declared model:** a set of example assumptions used for the calculation. It is not a live carrier quote or a production bill. Here, it assumes the fixed 3PL handling, the listed freight rates, and the one-box package size.
 
-This is a bound on the declared model. A heavier box, dimensional weight, special handling, or a different service promise changes the comparison. Rate the actual package before the warehouse books the label.
+**Bound:** a limit on the result under those assumptions. It tells us how far a cost can change before the cheaper routing plan changes. A bound is not a guarantee about every real shipment.
 
-| Variable / Parameter | USPS Ground Advantage | Priority Mail Commercial |
-|---|---|---|
-| **Maximum long-zone premium** (Zone 8 minus local) | $10.50 − $5.40 = **$5.10** | $15.20 − $7.80 = **$7.40** |
-| **Minimum added parcel cost** ($2.90 handling plus local freight) | $2.90 + $5.40 = **$8.30** | $2.90 + $7.80 = **$10.70** |
-| **Minimum consolidation advantage in the model** | **$3.20** | **$3.30** |
+**Equal delivery promise:** both plans must arrive by the same promised date. The comparison does not choose the cheaper route if it would arrive later or miss the customer's delivery window.
 
-Within each service class, under fixed commercial rate cards and equal delivery promises, the minimum cost of a second parcel exceeds that service's largest possible zone premium. The modeled consolidation advantage is at least **$3.20 in Ground Advantage** and **$3.30 in Priority Mail**.
+**Priority Mail:** in this model, a faster and more expensive postal service than Ground Advantage. The fixture assigns Reno `Zone 8` Priority postage of $15.20, compared with $10.50 for Ground.
 
-#### The Two-Zone-2 Theoretical Verification
+The central question is simple: does the cost of a second parcel outweigh the extra postage and handling of sending the whole basket farther from Reno?
 
-| Setup | Shipping Service | Postage per Parcel | Handling for the Order | Landed Cost | Net Advantage |
-|---|---|---:|---:|---:|:---:|
-| **Two Local Parcels (Zone 2)** | Ground Advantage for both | $5.40 each ($10.80) | 2 boxes × $3.30 + 1 pick × $0.40 = **$7.00** | **$17.80** | — |
-| **One Reno Parcel (Zone 8)** | Ground Advantage | $10.50 | 1 box × $3.30 + 2 picks × $0.40 = **$4.10** | **$14.60** | **$3.20 Savings** |
-| **Two Local Parcels (Zone 2)** | Priority Mail for both | $7.80 each ($15.60) | 2 boxes × $3.30 + 1 pick × $0.40 = **$7.00** | **$22.60** | — |
-| **One Reno Parcel (Zone 8)** | Priority Mail | $15.20 | 1 box × $3.30 + 2 picks × $0.40 = **$4.10** | **$19.30** | **$3.30 Savings** |
+### 4.2 Start with the Base Comparison
 
-Under the declared rate card, the second parcel pays its own $2.90 handling increment plus at least $5.40 Ground or $7.80 Priority postage. Even two hypothetical local parcels cost **$3.20 more on Ground** and **$3.30 more on Priority** than the corresponding one-box plan. That result holds for these fixed package rates and equal delivery promises; it is not a universal law of carrier pricing.
+For the baseline Bethlehem order:
 
-### 4.2 Stress-Testing the Bound: Service-Level Upgrades & Reno Postage Ceiling
+| Plan | Reno Freight | Allentown Freight | Handling | Landed Cost |
+|---|---:|---:|---:|---:|
+| **Split: 2 parcels** | $10.50 | $5.40 | $7.00 | **$22.90** |
+| **Consolidated: 1 Reno parcel** | $10.50 | $0.00 | $4.10 | **$14.60** |
 
-What happens if the cross-country Reno leg requires an expedited service upgrade to meet the customer's delivery SLA while local parcels travel ground? We stress-test the Bethlehem basket across two expedited scenarios:
+The split keeps the Reno lane, then adds an Allentown parcel. That extra parcel costs:
 
-#### Scenario A: Both Options Require Priority Mail from Reno
-Reno holds the only tincture. If meeting the promised delivery window requires Priority Mail for cross-country transit regardless of carton contents, both options incur Reno Priority postage ($15.20). Allentown ships Ground Advantage ($5.40).
+- $2.90 in added 3PL handling
+- $5.40 in Allentown carrier freight
+- **$8.30 total**
 
-| Fulfillment Plan | Carrier Service Lanes | Carrier Postage | 3PL Handling | Landed Cost |
-|---|---|---:|---:|---:|
-| **Two Parcels (Split)** | Allentown Zone 2 Ground ($5.40) + Reno Zone 8 Priority ($15.20) | $20.60 | $7.00 | **$27.60** |
-| **One Parcel (Reno)** | Reno Zone 8 Priority Mail | $15.20 | $4.10 | **$19.30** |
+The consolidated plan wins in this base case because the extra $5.40 Allentown box and $2.90 handling charge cost more than keeping both stick packs in Reno.
 
-Consolidation still saves **$8.30 (30.1%)** by eliminating the second parcel's $5.40 postage and $2.90 handling fee.
+### 4.3 Stress Test 1: Both Plans Use Priority from Reno
 
-#### Scenario B: Asymmetric Service Upgrade (Only the One-Box Plan Requires Priority Mail)
-Suppose wave release timing forces the consolidated Reno carton onto Priority Mail ($15.20), while both split parcels could have met the SLA on standard Ground Advantage ($5.40 + $10.50 = $15.90).
+This scenario gives neither plan a lane advantage. Suppose the delivery promise requires Reno to use Priority Mail, regardless of whether Reno carries the tincture or the full basket:
 
-* **Split Plan**: $15.90 postage + $7.00 handling = **$22.90**
-* **Consolidated Priority Carton**: $15.20 postage + $4.10 handling = **$19.30**
-* **Net Consolidation Advantage**: **$3.60 Savings** ($22.90 − $19.30)
+| Plan | Carrier Postage | 3PL Handling | Landed Cost |
+|---|---:|---:|---:|
+| **Split**: Allentown Ground + Reno Priority | $5.40 + $15.20 = $20.60 | $7.00 | **$27.60** |
+| **Consolidated**: Reno Priority | $15.20 | $4.10 | **$19.30** |
 
-Even with an asymmetric $4.70 service penalty ($15.20 Priority vs. $10.50 Ground), consolidation wins. This establishes the **break-even Reno postage ceiling**:
-$$\text{Break-Even Reno Postage} = \text{Split Cost } (\$22.90) - \text{One-Box Handling } (\$4.10) = \mathbf{\$18.80}$$
-Below $18.80 in carrier postage, shipping the entire basket from Reno in one box remains the cheaper option.
+Consolidation still avoids one parcel, so it saves:
 
-### 4.3 What if Allentown Stocks the Full Basket?
-If inventory replenishment places the tincture at Allentown alongside the sticks, the entire basket ships from Zone 2 in a single carton:
-$$\text{Landed Cost} = \$5.40 \text{ (Zone 2 Freight)} + \$4.10 \text{ (3-Unit Handling)} = \mathbf{\$9.50}$$
-Consolidation at the local hub cuts fulfillment costs from $22.90 to $9.50—saving **$13.40 (58.5%)**.
+$$\$27.60-\$19.30=\mathbf{\$8.30}$$
 
-### 4.4 Inventory State & Routing Response Matrix
+This is the same $8.30 advantage: Priority postage is paid by both plans, while the split alone pays for Allentown's parcel and duplicate handling.
 
-In the Bethlehem example, Reno is the only warehouse that can ship the whole basket. This matrix shows how the routing decision changes when several warehouses qualify, when the order needs to split, or when the available stock needs to be checked again before reservation.
+### 4.4 Stress Test 2: Only the Consolidated Reno Parcel Uses Priority
 
-| Network Inventory Condition | Operational Reality | Mandatory Routing Action | P&L Impact |
-|---|---|---|---|
-| **One node can ship 100% in one box and meet the promise** | Complete consolidation feasible | Compare landed cost with the best feasible split, if available, then reserve the selected plan | Avoids the second parcel in the Bethlehem model |
-| **Multiple nodes can ship the whole basket** | Consolidation choice available | Within eligible nodes, compare landed cost and use proximity to break ties | Proximity still matters when the basket can stay together |
-| **No eligible node can ship the basket in one box** | Inventory, packaging, or service constraint | Evaluate the least-cost feasible split or authorized backorder | Keeps the delivery promise when a second box is needed |
-| **ATP cache stale / in-flight race** | High phantom allocation risk | Re-query real-time unreserved balance at lock time | Prevents committing to an unfulfillable single box |
+This is deliberately the harder case for consolidation. The split can keep the Reno tincture parcel on Ground, while the consolidated Reno carton must use Priority to meet the same delivery promise:
 
-Bethlehem gives the routing engine a decision it can explain with the costs of two shipping plans and a delivery promise. Across an active fulfillment network, how do you find the orders that paid for a second box they could have avoided?
+| Plan | Carrier Postage | 3PL Handling | Landed Cost |
+|---|---:|---:|---:|
+| **Split**: Allentown Ground + Reno Ground | $5.40 + $10.50 = $15.90 | $7.00 | **$22.90** |
+| **Consolidated**: Reno Priority | $15.20 | $4.10 | **$19.30** |
+
+The consolidated plan pays a $4.70 Reno service penalty:
+
+$$\$15.20-\$10.50=\mathbf{\$4.70}$$
+
+It still saves $3.60:
+
+$$\$22.90-\$19.30=\mathbf{\$3.60}$$
+
+The result comes from subtracting the Priority penalty from the $8.30 split disadvantage:
+
+$$\$8.30-\$4.70=\mathbf{\$3.60}$$
+
+### 4.5 The Reno Postage Break-even
+
+**Break-even** means the Reno postage price at which both plans cost the same. The split costs $22.90, while a one-box Reno plan always uses $4.10 in handling. Its break-even postage ceiling is:
+
+$$\$22.90-\$4.10=\mathbf{\$18.80}$$
+
+- At Reno postage below $18.80, one Reno box is cheaper.
+- At Reno postage above $18.80, the split can become cheaper.
+- At exactly $18.80, both plans tie before other cost differences are considered.
+
+This ceiling is conditional. A heavier package, dimensional-weight charge, special handling, or missed delivery promise can change the real answer.
+
+### 4.6 What if Allentown Stocks the Tincture Too?
+
+If replenishment moves the tincture to Allentown, the whole basket can ship from Zone 2:
+
+$$\$5.40\text{ Zone 2 freight}+\$4.10\text{ handling}=\mathbf{\$9.50}$$
+
+That lowers the modeled fulfillment cost from $22.90 to $9.50, a saving of **$13.40**.
 
 ---
 
@@ -375,7 +428,7 @@ For each split order, audit the unreserved ATP (available-to-promise inventory) 
 
 This telemetry uncovers two distinct failure modes:
 - **Missed Consolidation Candidate**: One node held the entire basket at assignment. Check its one-box rate and delivery promise before classifying the split as avoidable.
-- **Data Freshness Failure**: The ATP snapshot exceeded the declared staleness threshold, or stock was claimed in an un-isolated race condition. The candidate set itself was corrupt (Failure Mode #4 in Section 7).
+- **Data Freshness Failure**: The ATP snapshot exceeded the declared staleness threshold, or stock was claimed in an un-isolated race condition. The candidate set itself was stale or incomplete.
 
 ### 5.3 What would one parcel have cost?
 Reprice the best eligible one-box plan for the same delivery promise. Subtract it from the split cost:
@@ -503,111 +556,24 @@ Model Beta costs **$997.40 less than Model Alpha** across the same 500 orders, a
 
 *Note: Projections represent conditional sensitivity calculations based on the declared cohort numerator. They illustrate systemic financial exposure rather than audited historical accounting ledgers.*
 
-At 365,000 orders per year, that difference would translate to **$728,102 in annual fulfillment savings**. Section 9 shows how the routing waterfall checks the whole basket, compares plans that meet the delivery promise, and handles orders that still need to split.
+At 365,000 orders per year, that difference would translate to **$728,102 in annual fulfillment savings**.
 
 ---
 
-## 9. Basket First, Distance Second: The Three-Tier Shopify Functions Waterfall
+## 9. Check, Price, Protect, Explain: Four Principles for Multi-Node Fulfillment Governance
 
-*Routing rules, parameters, and a flowchart for choosing a one-box plan before proximity, plus how each tier maps onto Shopify's routing APIs.*
-
-The first line can decide the fate of the whole order. Check the basket before committing that line, then compare plans that can meet the delivery promise. Reserve the stock for the winning one-box plan before dispatch. If the rate, packaging, or promise rules out that box, keep the best feasible split on the table.
-
-### 9.1 Three-Tier Routing Waterfall Flowchart
-
-```mermaid
-flowchart TD
-    R(["Order Ingested: Multi-Item Basket"]) --> T1
-
-    subgraph Tier1["Tier 1: Consolidated Sourcing Gate"]
-        T1{"Which nodes can reserve and pack<br>the whole basket in one box?"}
-    end
-
-    T1 -- "One or more nodes found" --> T2
-    T1 -- "No one-box candidate" --> T3
-
-    subgraph Tier2["Tier 2: Candidate Ranking Engine"]
-        T2{"Can one box meet the promise<br>at the lowest feasible cost?"}
-        T2 -- "Yes" --> A1["Reserve the best one-box plan<br>Use proximity to break cost ties"]
-    end
-
-    subgraph Tier3["Tier 3: Split-Minimization Fallback"]
-        T3{"Compare feasible splits, authorized<br>backorders, and cross-dock options"}
-        T3 --> A2["Record the reason and execute the chosen fallback"]
-    end
-
-    T2 -- "No: rate or service constraint" --> T3
-    A1 --> Done(["Dispatch to 3PL WMS"])
-    A2 --> FollowThrough["Dispatch or queue the authorized hold or transfer"]
-```
-
-### 9.2 Routing Parameters & Operational Rules
-
-| Waterfall Stage / Parameter | Value / Operational Threshold | Operational Rationale |
-|---|---|---|
-| **Base Order Fulfillment** | $2.50 per parcel | Scenario input: fixed labor component of parcel handling |
-| **Packaging & Corrugate** | $0.80 per parcel | Scenario input: physical box and void-fill materials |
-| **Additional Pick Fee** | $0.40 per unit after the first | Scenario input: incremental per-unit warehouse pick fee |
-| **Equivalent Handling Form** | $\text{Handling} = \$2.90P + \$0.40U$ | Algebraic formulation isolating the $2.90 cost of an additional box |
-| **Carrier Scenario Rates** | Table in Section 2.4 | Fixed inputs for the fixture. Production decisions use the rated package and service. |
-| **Tier 1 Pass Condition** | Enough unreserved stock for every SKU and a feasible package | Allentown fails on tincture. Reno can pack all three units. |
-| **ATP Freshness Check** | Real-time stock re-check at lock time | Prevents committing to an unfulfillable single-box wave |
-| **Candidate Ranking (Tier 2)** | Filter by delivery promise, compare landed cost, then use proximity as a tie-break | A $14.60 Reno parcel beats a $22.90 split under the same promise. |
-| **Bound Re-Validation Trigger** | Any change to carrier rates, package rating, or handling | Recalculate whether the cost of an extra parcel exceeds the long-zone premium. |
-| **Tier 3 Audit Logging** | Reason and evaluated alternative for every split | Distinguishes fragmented stock from a split justified by rates or service. |
-
-### 9.3 Production Implementation Context: Modern Shopify Plus Architecture
-
-Shopify’s default sequence prioritizes fewer split fulfillments, then the destination market, then proximity. Its closest-location-only configuration puts proximity first even when doing so splits an order. That is the behavior the Bethlehem baseline models. [Shopify order routing rules](https://help.shopify.com/en/manual/fulfillment/setup/order-routing/understanding-order-routing) · [Closest-location-only configuration](https://help.shopify.com/en/manual/fulfillment/setup/order-routing/setting-up-order-routing)
-
-#### When Built-In Rules Are Enough
-With both warehouses eligible for this market, prioritizing **Minimize split fulfillments** ahead of **Ship from closest location** expresses the Bethlehem decision using built-in rules. The proposed coordinator adds the landed-cost comparison, delivery-promise check, and reservation guard.
-
-For custom location ranking, the proposed integration uses the **Order Routing Location Rule Function API** within eligible fulfillment groups. The coordinator owns external rating, reservation checks, and recovery actions.
-
-#### API Surfaces and Availability
-
-| API Surface | Target Function Hook | Operational Behavior | Relevance to the Waterfall |
-|---|---|---|---|
-| **Order Routing Location Rule API** | `cart.fulfillment-groups.location-rankings.generate.run` | Ranks locations within each fulfillment group | Can prioritize candidates based on the available inputs |
-| **Fulfillment Constraints API** | `cart.fulfillment-constraints.generate.run` | Restricts line items to specific locations or requires them to ship from the same location | Hard-enforces same-location sourcing, with the checkout risk detailed below |
-
-#### How the Tiers Map to Shopify Functions
-
-1. **Tier 1 finds full-basket candidates.** Rank candidates within eligible fulfillment groups and recheck stock before committing a warehouse reservation. A hard same-location constraint can block checkout when no location can satisfy it, so use it where co-location is a business requirement. [Shopify order routing apps](https://shopify.dev/docs/apps/build/orders-fulfillment/order-routing-apps)
-2. **Tier 2 compares eligible plans.** Under the fixture rates, Reno can cover every line and meet the promised delivery date in one box. If the larger box re-rates, compare its new landed cost with the split before booking it. Proximity still helps choose among equally priced eligible plans.
-3. **Tier 3 evaluates the fallback.** When no one-box plan passes, compare feasible split assignments by service and landed cost. Middleware handles backorder and inventory-transfer decisions and records why the fallback was needed.
-
-*API Documentation References:* [Order Routing Location Rule API](https://shopify.dev/docs/api/functions/latest/order-routing-location-rule) · [Fulfillment Constraints API](https://shopify.dev/docs/api/functions/latest/fulfillment-constraints).
-
-The three-tier waterfall translates commercial rate card physics into deterministic code. From this architecture, four foundational governance principles emerge to guide all multi-node logistics operations.
-
----
-
-## 10. Check, Price, Protect, Explain: Four Principles for Multi-Node Fulfillment Governance
-
-*Four rules for multi-node fulfillment, each drawn from the failure modes and cost model shown earlier.*
+*Four rules for multi-node fulfillment, drawn from the routing and cost model shown earlier.*
 
 1. **Check the whole basket first.** Never allow an independent line item to select a regional facility before verifying whether another eligible facility can ship 100% of the customer's cart in a single carton.
 2. **Price every parcel.** Evaluate landed fulfillment cost dynamically across both carrier freight and 3PL handling. Never assume geographic proximity saves money without accounting for the irreducible $\$2.90$ fixed handling toll of a second carton.
 3. **Protect the delivery promise.** Compare eligible candidates strictly within the committed customer delivery window. Proximity is a tie-breaker among plans with identical landed cost, not a primary sorting filter.
 4. **Explain every split.** Never permit a split shipment to dispatch without emitting an auditable telemetry record documenting why consolidation was infeasible. Use recurring SKU-pair split patterns to drive data-backed replenishment.
 
----
-
-## 11. Closest Is a Tie-Breaker, Not a Strategy: The Architectural Takeaway
-
-*Why local optimization blinds logistics engines, and how whole-basket pricing restores margin integrity.*
-
-> *“Allentown was the right warehouse for the sticks when the sticks were the only question. The tincture was already coming from Reno. Asking about the whole basket cut the modeled cost from $22.90 to $14.60.”*
-
-The closest warehouse still has a place in the decision. Give the full basket a chance to stay together first, price the boxes, and make sure the chosen plan keeps the delivery promise.
-
-Engineering principles are only as credible as the evidence behind them. The offline harness verifies allocation and arithmetic under declared inputs. Carrier rates, ZIP-zone assignments, one-box fit, and the delivery promise remain scenario assumptions until independently quoted or exercised.
+In Shopify Plus, a comparable implementation starts with **Minimize split fulfillments** ahead of **Ship from closest location**, then adds external landed-cost and ATP checks before reserving the winning node.
 
 ---
 
-## 12. 15 Checks, 0 Failures, 1 Honest Skip: Evidence Scope and Verification Status
+## 10. 15 Checks, 0 Failures, 1 Honest Skip: Evidence Scope and Verification Status
 
 *Which results were verified by the offline freight suite, which inputs are declared scenario assumptions, and what the checks do not establish.*
 
@@ -615,19 +581,18 @@ To preserve complete engineering credibility, this case study strictly distingui
 
 All offline verification tests are fully reproducible via the repository test suite summarized in [Freight Scenario Evidence](../evidence/freight/summary.md), and the overarching test harness is documented in the [Reproducible Evidence Suite](../evidence/README.md).
 
-### 12.1 Evidence Scope & Verification Status Matrix
+### 10.1 Evidence Scope & Verification Status Matrix
 
 | Deliverable / Artifact | Location | Evidentiary Status | Verification Source |
 |---|---|---|---|
-| **Three-Tier Routing Waterfall** | Section 9 | Architectural Specification | Validated design; targets Shopify Functions API |
-| **Network Topology & Inventory Profiles** | Section 2.2 | Declared Scenario Model | Defined network model (`LOC-PA-01`, `LOC-NV-02`) |
+| **Network Topology & Inventory Profiles** | Section 1.1 | Declared Scenario Model | Defined network model (`LOC-PA-01`, `LOC-NV-02`) |
 | **Bethlehem Basket Autopsy ($22.90 vs $14.60)** | Section 3 | **Verified in Test Suite** | The nearest-stocked rule sends the sticks from Allentown for $9.10 and the tincture from Reno for $13.80. Reno can ship all three units for $14.60. [Freight Scenario Evidence](../evidence/freight/summary.md) |
-| **Bethlehem Priority Mail Comparisons** | Section 4 | Modeled Scenario | Section 2.4 scenario rates and Section 3.2 handling costs |
-| **Ground Advantage Consolidation Bound ($3.20)** | Section 4 | **Verified in Test Suite** | [Freight Scenario Evidence](../evidence/freight/summary.md) |
+| **Bethlehem Priority Mail Comparisons** | Section 4 | Modeled Scenario | Section 2.2 scenario rates and Section 2.3 landed-cost calculations |
+| **Ground Advantage Cost Comparison** | Section 4 | **Verified in Test Suite** | [Freight Scenario Evidence](../evidence/freight/summary.md) |
 | **500-Order Cohort Simulation ($997.40)** | Section 8 | **Verified in Test Suite** | [Freight Scenario Evidence](../evidence/freight/summary.md) |
-| **Carrier Scenario Rates** | Section 2.4 | Declared Model Inputs | Fixed rate and zone assumptions. Carrier rate and ZIP-zone verification skipped. |
+| **Carrier Scenario Rates** | Section 2.2 | Declared Model Inputs | Fixed rate and zone assumptions. Carrier rate and ZIP-zone verification skipped. |
 
-### 12.2 Executed Freight Checks
+### 10.2 Executed Freight Checks
 
 Run `node evidence/freight/calculate_freight.js` from the repository root. The freight suite passed **15 checks**, with **0 failures** and **1 skip** for independent rate and ZIP-zone verification. [Executable freight checks](../evidence/freight/calculate_freight.js) · [Full results and run metadata](../evidence/freight/summary.md)
 
@@ -636,16 +601,43 @@ Run `node evidence/freight/calculate_freight.js` from the repository root. The f
 | Nearest stocked node per line | Allentown gets the sticks and Reno gets the tincture. Reversing the distance ranking sends both lines from Reno. |
 | Whole-basket stock | Only Reno can reserve all three units in the Bethlehem fixture. Allocating the tincture to Allentown is rejected. |
 | Parcel arithmetic | The split costs $22.90. A single Reno box costs $14.60, leaving $8.30 in modeled savings. |
-| Consolidation bound | Two hypothetical local parcels cost at least $3.20 more than one cross-country parcel under the fixed Ground Advantage scenario rates. |
+| Consolidation cost comparison | The fixed Bethlehem scenario compares $22.90 split versus $14.60 consolidated Ground Advantage costs. |
 | Paired cohort | Both models ship 1,190 units. The supplied split and freight inputs yield a $997.40 difference over 500 orders. |
 
-### 12.3 Boundary Statement
+### 10.3 Boundary Statement
 
-The Bethlehem split follows directly from stock and proximity. Allentown is closer and can cover the sticks. Reno is the only source for the tincture and the only node that can reserve the full order. The offline checks derive the split from those inputs and price both plans.
+The offline suite verifies allocation and arithmetic under the declared Bethlehem inputs: Allentown has the sticks, Reno has the only tincture and can fill the full basket, and both plans meet the modeled delivery promise. Reno freight remains $10.50 in both plans. Actual package dimensions, weight, carrier rates, discounts, and delivery promises may change the result.
 
-The Section 3 comparison assumes the same \$10.50 Reno freight in both plans. One-box fit and the delivery promise are assumptions of the comparison. If adding the sticks raises the Reno rate by \$8.30, the two plans tie. Above that, an otherwise feasible split costs less.
+No live carrier invoices, negotiated commercial discounts, physical mis-shipments, or carrier claims are inferred from these calculations.
 
-The freight suite checks that the Order #35070 fixture retains Philadelphia as the original destination and $7.20 as the declared original freight cost. The Capstone ledger separately records $14.80 as the modeled expedited replacement freight. No live carrier invoices, negotiated commercial discounts, physical mis-shipments, or carrier claims are inferred from these calculations.
+---
+
+## Quick Reference
+
+Compact lookup tables for the Bethlehem basket and the routing decision.
+
+### Routing Plan Cheat Sheet
+
+| Plan | Stock Result | Parcel Count | 3PL Handling | Carrier Freight | Landed Cost |
+|---|---|---:|---:|---:|---:|
+| **Closest-stocked split** | Allentown: sticks; Reno: tincture | 2 | $7.00 | $15.90 | **$22.90** |
+| **Consolidated Reno basket** | Reno: all three units | 1 | $4.10 | $10.50 | **$14.60** |
+| **Modeled savings** | No units duplicated or omitted | 1 fewer parcel | $2.90 less | $5.40 less | **$8.30 / 36.2%** |
+
+### Routing Decision Cheat Sheet
+
+| Routing Condition | Required Action | Audit Output |
+|---|---|---|
+| **One node can fulfill 100% and meet the promise** | Price the whole-basket plan; compare it with the best feasible split | Selected node, stock snapshot, parcel count, landed cost |
+| **Multiple nodes can fulfill 100%** | Compare landed cost; use proximity only as a tie-breaker | Eligible nodes and cost ranking |
+| **No node can fulfill 100%** | Evaluate the least-cost justified split or authorized backorder | Feasible parcel vectors and fallback reason |
+| **ATP is stale or allocation races** | Re-query unreserved balances before reservation | ATP timestamps and lock result |
+
+### Handling Formula
+
+$$\text{Handling}(P,U)=\$2.90P+\$0.40U$$
+
+Where $P$ is dispatched parcel count and $U$ is physical units picked. The second carton adds $2.90 in handling under the declared fee structure, independent of the distance it travels.
 
 ---
 
