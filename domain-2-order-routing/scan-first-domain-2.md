@@ -38,8 +38,7 @@ This prevents proximity alone from overriding whole-order availability, cost, or
 
 The study demonstrates how to evaluate fulfillment cost at the basket level while preserving service constraints and making unavoidable splits explainable.
 
-## Explore the technical detail
+## Supporting evidence
 
-- [Full Domain 2 study](../dossier-viewer/?file=domain-2-order-routing/TechnicalStudy-Domain2-MultiNodeLogisticsRouting.md)
 - [Freight checks and scenario calculations](../dossier-viewer/?file=evidence/freight/summary.md)
 - [Evidence run instructions](../dossier-viewer/?file=evidence/README.md)

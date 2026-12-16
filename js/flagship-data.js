@@ -10,7 +10,7 @@ const FLAGSHIP_PROJECTS = [
     "domain": "Capstone Architecture",
     "category": "Cross-Domain Systems Post-Mortem",
     "filterCat": "capstone",
-    "loomDuration": "Technical Study",
+    "loomDuration": "Recruiter Brief",
     "image": "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=1200&q=80",
     "desc": "Staged autopsy of Order #35070 where a timed-out hold crossed Reno's 13:42 wave cutoff and 13:45 pick scan, turning a +$54.76 contribution sale into -$43.84 ($98.60 recovery). Specifies a Hold–Update–Release saga and SQS DLQ triage backed by 34 local coordinator checks.",
     "tags": [
@@ -33,7 +33,7 @@ const FLAGSHIP_PROJECTS = [
     "domain": "Order Lifecycle",
     "category": "Systems Investigation & State Architecture",
     "filterCat": "lifecycle",
-    "loomDuration": "Technical Study",
+    "loomDuration": "Recruiter Brief",
     "image": "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1200&q=80",
     "desc": "Shopify displays “In Progress” across queued, wave-assigned, and picked cartons. A systems investigation into UI state compression, expedited buffer bypass, and the lock-verified coordinator tested across 34 local checks.",
     "fullOverview": "Order #18404’s address edit arrives 11 minutes after checkout—looking safe in Shopify Admin under “In Progress,” even though expedited SLA routing already pushed it into Allentown’s warehouse queue 72 seconds after purchase. This investigation exposes the three blindspots behind that label (5 physical stages compressed into 1 UI status, expedited buffer bypass, and misleading HTTP 200/504 signals), models the $50.70 single-pack mis-shipment stake, and replaces human guesswork with a lock-verified Freeze-First coordinator. Order #18404’s 133-second trace is staged; the 34 local checks verify coordinator state and hold-isolation mechanics rather than a live Shopify or WMS workflow.",
@@ -83,7 +83,7 @@ const FLAGSHIP_PROJECTS = [
     "domain": "Routing & Logistics",
     "category": "Systems Engineering Specification",
     "filterCat": "routing",
-    "loomDuration": "Technical Study",
+    "loomDuration": "Recruiter Brief",
     "image": "https://images.unsplash.com/photo-1578575437130-527eed3abbec?auto=format&fit=crop&w=1200&q=80",
     "desc": "Allentown has zero tincture stock, making Reno the sole source. The closest-stocked rule still creates two boxes ($22.90); whole-basket allocation ships all three units from Reno for $14.60, saving $8.30 (36.2%) under the modeled rates.",
     "tags": [

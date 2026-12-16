@@ -884,6 +884,7 @@
         <div class="doc-date" id="doc-date"></div>
       </div>
       <div class="md-body" id="md-body"></div>
+      <div id="full-study-cta"></div>
     </div>
 
     <!-- TABLE OF CONTENTS SIDEBAR (STICKY RIGHT) -->
@@ -1200,6 +1201,34 @@
 
       // Inject
       qs('#md-body').innerHTML = html;
+      var fullStudyPaths = new Map([
+        ['capstone/scan-first-capstone.md', 'capstone/TechnicalStudy-Capstone-AsynchronousOrderMutation.md'],
+        ['domain-1-order-lifecycle/scan-first-domain-1.md', 'domain-1-order-lifecycle/TechnicalStudy-Domain1-UILieBlindspot.md'],
+        ['domain-2-order-routing/scan-first-domain-2.md', 'domain-2-order-routing/TechnicalStudy-Domain2-MultiNodeLogisticsRouting.md']
+      ]);
+      var fullStudyPath = fullStudyPaths.get(filePath);
+      if (fullStudyPath) {
+        qs('#full-study-cta').innerHTML = `
+          <div style="background:var(--bg); border:1.5px solid var(--hunter); border-radius:14px; padding:20px 24px; margin-top:32px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px;">
+            <div style="display:flex; align-items:center; gap:14px;">
+              <div style="width:46px; height:46px; border-radius:11px; background:linear-gradient(135deg,#566746,#3e5232); display:flex; align-items:center; justify-content:center; color:#FAEEE5; flex-shrink:0;">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>
+                </svg>
+              </div>
+              <div>
+                <h2 style="font-size:14px; font-weight:700; color:#FFFFFF; margin:0 0 3px;">Read the Full Study</h2>
+                <p style="font-size:12px; color:var(--muted); margin:0; line-height:1.5;">Full Technical Study · Interactive Markdown Viewer · Print-Ready · Save as PDF</p>
+              </div>
+            </div>
+            <a href="../dossier-viewer/?file=${fullStudyPath}" target="_blank" rel="noopener" style="display:inline-flex; align-items:center; gap:8px; padding:10px 22px; border-radius:10px; font-size:13px; font-weight:700; background:linear-gradient(135deg,#566746,#3e5232); color:#FAEEE5; text-decoration:none; white-space:nowrap; box-shadow:0 2px 12px rgba(86,103,70,0.4);">
+              Read Full Study
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+              </svg>
+            </a>
+          </div>`;
+      }
 
       if (typeof renderMathInElement === 'function') {
         qsa('.math-block', qs('#md-body')).forEach(function (block) {

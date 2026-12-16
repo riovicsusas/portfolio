@@ -39,8 +39,7 @@ The key control is that a storefront status or HTTP acknowledgement is not proof
 
 This case demonstrates how to turn an ambiguous support request into a stage-aware operational decision, with explicit confirmation and safe handling for uncertain outcomes.
 
-## Explore the technical detail
+## Supporting evidence
 
-- [Full Domain 1 study](../dossier-viewer/?file=domain-1-order-lifecycle/TechnicalStudy-Domain1-UILieBlindspot.md)
 - [Coordinator checks and simulator limits](../dossier-viewer/?file=evidence/latency/summary.md)
 - [Evidence run instructions](../dossier-viewer/?file=evidence/README.md)

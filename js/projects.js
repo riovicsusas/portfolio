@@ -13,7 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const params = new URLSearchParams(window.location.search);
   const idParam = params.get('id');
   if (idParam) {
-    setTimeout(() => openProjectDetail(idParam), 60);
+    setTimeout(() => openRecruiterBrief(idParam), 60);
   }
 });
 
@@ -39,7 +39,7 @@ function renderFlagshipGrid() {
     const delay = (idx % 7) + 1;
     if (p.isFeatured) {
       return `
-        <div class="project-card-21 featured-capstone reveal" data-delay="${delay}" onclick="openProjectDetail('${p.id}')">
+        <div class="project-card-21 featured-capstone reveal" data-delay="${delay}" onclick="openRecruiterBrief('${p.id}')">
           <div class="project-card-image">
             <img src="${p.image}" alt="${p.title}" loading="lazy" />
             <div class="card-badges-overlay">
@@ -56,7 +56,7 @@ function renderFlagshipGrid() {
               ${p.tags.map(t => `<span class="project-card-tag">${t}</span>`).join('')}
             </div>
             <span class="project-card-cta">
-              ${p.loomUrl ? 'Watch Walkthrough &amp; Read Study' : 'View Project Details'} <i class="ph ph-arrow-right"></i>
+              Read Recruiter Brief <i class="ph ph-arrow-right"></i>
             </span>
           </div>
         </div>
@@ -64,7 +64,7 @@ function renderFlagshipGrid() {
     }
 
     return `
-      <div class="project-card-21 reveal" data-delay="${delay}" onclick="openProjectDetail('${p.id}')">
+      <div class="project-card-21 reveal" data-delay="${delay}" onclick="openRecruiterBrief('${p.id}')">
         <div class="project-card-image">
           <img src="${p.image}" alt="${p.title}" loading="lazy" />
           <div class="card-badges-overlay">
@@ -80,7 +80,7 @@ function renderFlagshipGrid() {
             ${p.tags.map(t => `<span class="project-card-tag">${t}</span>`).join('')}
           </div>
           <span class="project-card-cta">
-            ${p.loomUrl ? 'Watch Walkthrough &amp; Read Study' : 'View Project Details'} <i class="ph ph-arrow-right"></i>
+            Read Recruiter Brief <i class="ph ph-arrow-right"></i>
           </span>
         </div>
       </div>
@@ -89,6 +89,12 @@ function renderFlagshipGrid() {
 
   // Boot scroll-reveal observer after DOM is updated
   revealObserver('.reveal');
+}
+
+function openRecruiterBrief(id) {
+  const project = FLAGSHIP_PROJECTS.find(item => item.id === id);
+  if (!project?.dossierUrl || project.dossierLabel !== 'Recruiter Brief') return;
+  window.location.href = `../dossier-viewer/?file=${project.dossierUrl}`;
 }
 
 // Helper to safely retrieve projects
@@ -102,6 +108,10 @@ function openProjectDetail(id) {
   const allFlagships = typeof FLAGSHIP_PROJECTS !== 'undefined' ? FLAGSHIP_PROJECTS : [];
   const p = allProjects.find(x => x.id === id) || allFlagships.find(x => x.id === id);
   if (!p) return;
+  if (p.dossierUrl && p.dossierLabel === 'Recruiter Brief') {
+    openRecruiterBrief(id);
+    return;
+  }
 
   // Hide grid and company accordion
   document.getElementById('projectsMainView').style.display = 'none';

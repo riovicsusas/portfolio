@@ -39,8 +39,7 @@ The design treats a `504` as **unknown**, not as success or failure. A post-cuto
 
 The workflow makes ownership and warehouse state explicit before changing an order. It also gives support and operations a clear response when the result is uncertain: preserve the operation identity, reconcile the physical state, and escalate before the fulfillment cutoff.
 
-## Explore the technical detail
+## Supporting evidence
 
-- [Full Capstone study](../dossier-viewer/?file=capstone/TechnicalStudy-Capstone-AsynchronousOrderMutation.md) — staged incident, recovery analysis, coordinator design, queue proposal, and evidence boundaries
 - [Coordinator checks](../dossier-viewer/?file=evidence/latency/summary.md) — local functional checks and simulator limits
 - [Cost model](../dossier-viewer/?file=evidence/costs/summary.md) — declared inputs and calculated recovery economics
