@@ -4,7 +4,7 @@
 
 > **Independent simulated case study — not a live incident or production integration.** Order #18404, its timeline, and its customer details are scenario inputs.
 
-### At a glance
+### Case study snapshot
 
 - **Focus:** Order-state visibility and safe post-checkout changes across a storefront and warehouse
 - **My contribution:** Designed a lock-before-mutate workflow and implemented a local SQLite coordinator simulation with virtual WMS state
@@ -29,17 +29,17 @@ The proposed **Freeze → Verify → Mutate → Release** workflow:
 
 The key control is that a storefront status or HTTP acknowledgement is not proof of a physical warehouse stop.
 
+## Operational takeaway
+
+This case demonstrates how to turn an ambiguous support request into a stage-aware operational decision, with explicit confirmation and safe handling for uncertain outcomes.
+
 ## Evidence and limits
 
 - **Executed locally:** 34 coordinator checks cover selected ownership, cutoff races, uncertain outcomes, scoped hold release, and restart recovery.
 - **Staged:** The 133-second Order #18404 trace and its operational events are scenario details, not measured production timing.
 - **Not verified live:** Shopify/ShipBob integration, warehouse physical locks, vendor timing, and production outcomes.
 
-## Why it matters
-
-This case demonstrates how to turn an ambiguous support request into a stage-aware operational decision, with explicit confirmation and safe handling for uncertain outcomes.
-
-## Supporting evidence
+**Supporting evidence:**
 
 - [Coordinator checks and simulator limits](../dossier-viewer/?file=evidence/latency/summary.md)
 - [Evidence run instructions](../dossier-viewer/?file=evidence/README.md)

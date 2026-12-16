@@ -4,7 +4,7 @@
 
 > **Independent modeled case study — not a live merchant order or carrier quote.** Inventory, rates, package fit, and delivery-promise details are declared scenario inputs.
 
-### At a glance
+### Case study snapshot
 
 - **Focus:** Basket-level fulfillment routing across two warehouse nodes
 - **My contribution:** Built a basket-first routing specification, landed-cost comparison, split fallback, audit protocol, and paired-cohort cost model
@@ -28,17 +28,17 @@ A basket-first decision sequence:
 
 This prevents proximity alone from overriding whole-order availability, cost, or delivery constraints.
 
+## Operational takeaway
+
+The study demonstrates how to evaluate fulfillment cost at the basket level while preserving service constraints and making unavoidable splits explainable.
+
 ## Evidence and limits
 
 - **Executed offline:** 15 checks cover declared fixture arithmetic and routing outcomes; 0 failed and 1 was skipped for independent carrier-rate and ZIP-zone verification.
 - **Separate cohort model:** The 500-order fixture calculates a **$997.40 modeled difference** from supplied split counts and freight inputs. It is not a reconstruction of historical orders or observed savings.
 - **Not verified live:** Real ATP feeds, package dimensions, carrier tariffs, negotiated rates, ZIP-zone assignments, and live delivery promises.
 
-## Why it matters
-
-The study demonstrates how to evaluate fulfillment cost at the basket level while preserving service constraints and making unavoidable splits explainable.
-
-## Supporting evidence
+**Supporting evidence:**
 
 - [Freight checks and scenario calculations](../dossier-viewer/?file=evidence/freight/summary.md)
 - [Evidence run instructions](../dossier-viewer/?file=evidence/README.md)

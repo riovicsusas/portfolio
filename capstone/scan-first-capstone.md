@@ -4,12 +4,12 @@
 
 > **Independent simulated case study — not a live incident or production integration.** Order details, timestamps, carrier events, and financial outcomes are scenario inputs.
 
-### At a glance
+### Case study snapshot
 
 - **Focus:** E-commerce order changes across storefront and warehouse systems
 - **My contribution:** Reconstructed a staged failure, mapped the operational risks, modeled the recovery costs, and designed a safer coordination workflow
 - **Demonstrated skills:** Workflow analysis, API and state reasoning, failure handling, test design, cost modeling, and operational communication
-- **Evidence:** 34 local coordinator checks passed; see the [coordinator evidence summary](../dossier-viewer/?file=evidence/latency/summary.md)
+- **Evidence:** 34 local coordinator checks passed; detailed evidence is linked below
 
 ## The problem
 
@@ -29,17 +29,17 @@ The proposed **Hold → Confirm → Update → Verify → Release** workflow:
 
 The design treats a `504` as **unknown**, not as success or failure. A post-cutoff `422 PONR_EXCEEDED` blocks further address mutation and routes the case to recovery.
 
-## Evidence and modeled impact
-
-- **Local software checks:** 34 coordinator checks cover selected ownership, revision, cutoff, replay, reconciliation, and recovery behavior. They run against a local simulator—not live Shopify or warehouse services.
-- **Modeled recovery costs:** Under the declared scenario inputs, the recovery branch adds **$98.60** in costs and moves contribution from **+$54.76 to −$43.84** if the sale is retained. These are calculations, not observed business results. See the [cost evidence summary](../dossier-viewer/?file=evidence/costs/summary.md).
-- **Not verified live:** The complete Shopify–WMS saga, vendor-side atomicity, distributed lease recovery or fencing, authenticated UPS requests, and physical parcel recovery.
-
-## Why it matters
+## Operational takeaway
 
 The workflow makes ownership and warehouse state explicit before changing an order. It also gives support and operations a clear response when the result is uncertain: preserve the operation identity, reconcile the physical state, and escalate before the fulfillment cutoff.
 
-## Supporting evidence
+## Evidence and modeled impact
 
-- [Coordinator checks](../dossier-viewer/?file=evidence/latency/summary.md) — local functional checks and simulator limits
+- **Local software checks:** 34 coordinator checks cover selected ownership, revision, cutoff, replay, reconciliation, and recovery behavior. They run against a local simulator—not live Shopify or warehouse services.
+- **Modeled recovery costs:** Under the declared scenario inputs, the recovery branch adds **$98.60** in costs and moves contribution from **+$54.76 to −$43.84** if the sale is retained. These are calculations, not observed business results.
+- **Not verified live:** The complete Shopify–WMS saga, vendor-side atomicity, distributed lease recovery or fencing, authenticated UPS requests, and physical parcel recovery.
+
+**Supporting evidence:**
+
+- [Coordinator checks and simulator limits](../dossier-viewer/?file=evidence/latency/summary.md)
 - [Cost model](../dossier-viewer/?file=evidence/costs/summary.md) — declared inputs and calculated recovery economics

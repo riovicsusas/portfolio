@@ -6,13 +6,7 @@
 
 ---
 
-## The Short Version
-
-Elena Vance places a $98.00 botanical starter bundle for a Philadelphia address. Her request to change the destination to San Francisco reaches Shopify, but the warehouse hold request times out before any confirmed physical lock exists.
-
-The storefront then reports success while Reno retains the original destination. The 15-minute edit buffer ends, a 504 leaves the hold result unknown, and the retry clock reaches the warehouse cutoff with no reconciliation. Reno releases the wave, prints the Philadelphia label, and sends the parcel across the country.
-
-This investigation reconstructs the 6-minute-48-second divergence window, separates carrier and regulatory recovery paths, models the financial consequence, and specifies a Hold–Confirm–Update coordinator that cannot mutate an address until the warehouse proves an operation-owned hold.
+For the recruiter-focused overview, read the [Recruiter Brief](../dossier-viewer/?file=capstone/scan-first-capstone.md). For a fast operational lookup, jump to [Quick Reference](#quick-reference).
 
 ## Words You'll See
 
@@ -24,14 +18,6 @@ This investigation reconstructs the 6-minute-48-second divergence window, separa
 - **Idempotency key:** a stable operation identifier that lets retries preserve one intended action instead of creating competing mutations.
 - **Dual-write seam:** the point where two independent systems update related facts without a shared transaction or verified outcome.
 - **Zombie order:** an order whose digital and physical destinations disagree after the mutation path loses ownership or visibility.
-
-## Project Snapshot
-
-- **Sandbox:** Order #35070 and its 2026 timestamps are a staged reconstruction, not a live Shopify or WMS incident.
-- **My contribution:** Built an end-to-end state divergence trace, recovery playbook, modeled ledger, coordinator specification, alarm topology, and evidence matrix.
-- **Evidence boundary:** Local tests verify arithmetic and selected coordinator behavior. Live Shopify vendor behavior, WMS vendor atomicity, carrier intercepts, and physical quarantine execution remain unexecuted deployment boundaries.
-
-Need a fast lookup instead of the full walkthrough? Jump to [Quick Reference](#quick-reference) near the end.
 
 ---
 
