@@ -20,9 +20,10 @@ const FLAGSHIP_PROJECTS = [
       "Hold–Update–Release",
       "SQS DLQ Triage"
     ],
-    "dossierUrl": "capstone/TechnicalStudy-Capstone-AsynchronousOrderMutation.md",
+    "dossierUrl": "capstone/scan-first-capstone.md",
+    "dossierLabel": "Recruiter Brief",
     "pdfUrl": "",
-    "specName": "TechnicalStudy-Capstone-AsynchronousOrderMutation.md"
+    "specName": "scan-first-capstone.md"
   },
   {
     "id": "d1-order-lifecycle",
@@ -69,9 +70,10 @@ const FLAGSHIP_PROJECTS = [
       "PONR Boundaries",
       "State Machines"
     ],
-    "dossierUrl": "domain-1-order-lifecycle/TechnicalStudy-Domain1-UILieBlindspot.md",
+    "dossierUrl": "domain-1-order-lifecycle/scan-first-domain-1.md",
+    "dossierLabel": "Recruiter Brief",
     "pdfUrl": "",
-    "specName": "TechnicalStudy-Domain1-UILieBlindspot.md"
+    "specName": "scan-first-domain-1.md"
   },
   {
     "id": "d2-routing-spec",
@@ -90,8 +92,9 @@ const FLAGSHIP_PROJECTS = [
       "ShipBob 3PL",
       "Split Containment"
     ],
-    "dossierUrl": "domain-2-order-routing/TechnicalStudy-Domain2-MultiNodeLogisticsRouting.md",
+    "dossierUrl": "domain-2-order-routing/scan-first-domain-2.md",
+    "dossierLabel": "Recruiter Brief",
     "pdfUrl": "",
-    "specName": "TechnicalStudy-Domain2-MultiNodeLogisticsRouting.md"
+    "specName": "scan-first-domain-2.md"
   }
 ];

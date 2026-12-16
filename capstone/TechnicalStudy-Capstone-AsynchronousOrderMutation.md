@@ -6,6 +6,35 @@
 
 ---
 
+## The Short Version
+
+Elena Vance places a $98.00 botanical starter bundle for a Philadelphia address. Her request to change the destination to San Francisco reaches Shopify, but the warehouse hold request times out before any confirmed physical lock exists.
+
+The storefront then reports success while Reno retains the original destination. The 15-minute edit buffer ends, a 504 leaves the hold result unknown, and the retry clock reaches the warehouse cutoff with no reconciliation. Reno releases the wave, prints the Philadelphia label, and sends the parcel across the country.
+
+This investigation reconstructs the 6-minute-48-second divergence window, separates carrier and regulatory recovery paths, models the financial consequence, and specifies a Hold–Confirm–Update coordinator that cannot mutate an address until the warehouse proves an operation-owned hold.
+
+## Words You'll See
+
+- **Asynchronous mutation:** a change requested in one system whose downstream physical state is confirmed later, by another system.
+- **WMS:** the warehouse management system that controls allocation, picking, packing, holds, and physical destinations.
+- **504 Gateway Timeout:** a transport timeout that means the outcome is unknown, not that the hold succeeded or failed.
+- **422 PONR_EXCEEDED:** a warehouse refusal after the automated or physical edit cutoff has closed.
+- **PONR:** the point of no return after which the parcel's physical state is no longer safely mutable through the storefront workflow.
+- **Idempotency key:** a stable operation identifier that lets retries preserve one intended action instead of creating competing mutations.
+- **Dual-write seam:** the point where two independent systems update related facts without a shared transaction or verified outcome.
+- **Zombie order:** an order whose digital and physical destinations disagree after the mutation path loses ownership or visibility.
+
+## Project Snapshot
+
+- **Sandbox:** Order #35070 and its 2026 timestamps are a staged reconstruction, not a live Shopify or WMS incident.
+- **My contribution:** Built an end-to-end state divergence trace, recovery playbook, modeled ledger, coordinator specification, alarm topology, and evidence matrix.
+- **Evidence boundary:** Local tests verify arithmetic and selected coordinator behavior. Live Shopify vendor behavior, WMS vendor atomicity, carrier intercepts, and physical quarantine execution remain unexecuted deployment boundaries.
+
+Need a fast lookup instead of the full walkthrough? Jump to [Quick Reference](#quick-reference) near the end.
+
+---
+
 ## 1. The Address Said San Francisco, the Box Said Philadelphia: Staged Reconstruction of Order #35070
 
 *How an unconfirmed fulfillment hold produced a silent state divergence, sending a $98.00 botanical order across the country while the digital portal reported success.*
@@ -37,7 +66,7 @@ DIGITAL CONTROL PLANE (Shopify Admin)         PHYSICAL FULFILLMENT PLANE (Reno W
 ```
 
 > [!CAUTION]
-> **Scenario and evidence scope.** Order #35070 is a staged reconstruction. Its timestamps, platform responses, and warehouse events are scenario inputs. The local coordinator verifies operation ownership, revision checks, and conditional hold acquisition (`evidence/latency/coordinator.js`), together with selected replay and reconciliation behaviors. It does not implement the complete Shopify–WMS address-mutation saga, lease recovery, or distributed fencing. Those vendor integrations remain architectural deployment specifications. Authenticated UPS CIE calls and physical parcel recovery were outside the offline checks. Section 12 marks the evidence boundary for each deliverable.
+> **Evidence boundary.** Order #35070 is a staged scenario, not a live incident. Local tests cover selected coordinator behavior, not the complete Shopify–WMS saga, lease recovery, distributed fencing, authenticated UPS calls, or physical parcel recovery. See Section 11 for the evidence scope by deliverable.
 
 | Incident Dimension | Baseline Scenario Parameter |
 | :--- | :--- |
@@ -76,11 +105,9 @@ Every asynchronous order mutation begins with a race condition between two desti
 
 ### 2.2 The Ingestible Product Stake: Why This Was Not Just a Misplaced Box
 
-Elena’s order was not apparel or inert hardware—it contained ingestible dietary supplements (`SYN-TNCT-AM` tincture and `SYN-FSTK-MY` stick packs).
+Elena’s bundle contains ingestible supplements (`SYN-TNCT-AM` and `SYN-FSTK-MY`), so a returned carton is not automatically eligible for restock. This scenario applies Synapse’s declared SOP-QA-402 whole-bundle scrap rule; Section 6.2 describes the proposed quarantine and disposition workflow.
 
-A returned supplement is controlled inventory. The warehouse cannot put it back on the shelf because the carton looks intact. **21 CFR Part 111, Subpart N** requires identification and quarantine pending a quality-control material review and disposition decision (Section 111.510). Quality control may approve supplement salvage for redistribution or reprocessing under Sections 111.515 through 111.525; testing alone does not authorize release. This scenario applies the stricter Synapse policy, **SOP-QA-402**: returned combination kits containing supplements go to whole-bundle scrap. The declared tumbler salvage work costs $7.00 against $7.00 in replacement COGS, leaving no recovery benefit before any further supplement testing or reprocessing. QA records the disposition, and the ledger retains the original $28.40 kit cost once. The regulation controls the review. The declared SOP selects destruction.
-
-With the regulatory and inventory stakes established, the incident comes down to a race against the warehouse clock. Section 3 reconstructs the timestamped chronology and the critical 6-minute-and-48-second divergence seam.
+Section 3 turns from product risk to the warehouse timeline, reconstructing the 6-minute-48-second divergence window.
 
 ---
 
@@ -88,11 +115,7 @@ With the regulatory and inventory stakes established, the incident comes down to
 
 *Traces a timestamped log from order placement through the agent's edit, timeouts, and label printing, with a flowchart and the frontline process flaw behind it.*
 
-Every incident has a number that explains it. In this one, the number is **6 minutes 48 seconds**.
-
-Distributed systems don't fail in abstract diagrams—they fail in seconds. At 13:35:12, Shopify Flow dispatched a fulfillment hold request to the 3PL. Three seconds later (13:35:15), the request timed out with a 504: not a refusal, not an acceptance, just silence. At 13:42:00, Reno Wave Plan #8812 automatically released Order #35070 to the warehouse floor.
-
-Between that first hold dispatch at 13:35:12 and the wave release at 13:42:00 sat a window of **6 minutes 48 seconds** (6 minutes 45 seconds from the 504 timeout). A retry at 13:40:15 also timed out, leaving the warehouse state unconfirmed at cutoff. Wave release at 13:42:00 crossed the automated edit cutoff. Because the gateway timeouts were swallowed without alerting operations, no supervisor was paged during the final 3-minute window before the 13:45:00 physical pick—the hard Point of No Return where physical custody transferred to the tote. The next attempt returned `422 PONR_EXCEEDED` at 13:50:18.
+The chronology below reconstructs the staged 6-minute-48-second window from the first hold dispatch (13:35:12) to wave release (13:42:00), including the unknown 504 outcome and the retry that arrived too late.
 
 ### 3.1 Incident Event Chronology
 
@@ -124,7 +147,6 @@ Between that first hold dispatch at 13:35:12 and the wave release at 13:42:00 sa
 > [!NOTE]
 > **Frontline process flaw.** At 13:35:08, the agent saved the San Francisco address directly in Shopify Admin while the Reno warehouse queue was still active — before the warehouse hold was confirmed. The corrected protocol (the Hold-Confirm-Update Coordinator) is detailed in Section 8.
 
-The carton departed Reno on the 17:30 UPS line-haul trailer to Philadelphia. Physical warehouse dock retrieval was no longer possible from that moment forward. Because the error had been swallowed silently without raising an operational alert, the shipment traveled across the country undetected — leaving the recovery ledger in Section 7 to open 44 hours later upon carrier hub arrival.
 ### 3.2 The Asynchronous Divergence Seam
 
 ```mermaid
@@ -307,16 +329,7 @@ Understanding why the failure occurred explains the breakdown, but an active mis
 
 *Presents the offline UPS fixture with simulated outcomes and fees, a six-step regulatory handling table for the tincture, and the replacement, credit, and notification steps.*
 
-At 13:42:00, Elena's order crossed the automated edit cutoff without a confirmed hold or supervisor intervention. The final rescue window closed at the 13:45:00 physical pick scan. The carton then left Reno on the 17:30 line-haul trailer. By the time Elena reported the Philadelphia hub scan, a warehouse address edit could no longer reach the box. The proposed playbook therefore moves to post-dispatch containment: carrier intercept, a fresh replacement, and controlled return disposition.
-
-For Order #35070, containment unfolded through an **Intercept + Reship + Scrap** recovery sequence:
-1. **November 9, 13:30 EST (44h post-departure):** Elena Vance observed an in-transit tracking scan: *"In Transit: Arrived at UPS Sorting Facility — Philadelphia, PA"*. Realizing the order was arriving at an East Coast regional hub rather than in California, she re-opened live chat.
-2. **November 9, 13:45 EST:** Because the carton was stationary in the Philadelphia regional hub awaiting overnight sorting—and was not yet out for delivery—Operations submitted an electronic **UPS Delivery Intercept v2** request targeting the hub before final-mile feeder dispatch.
-3. **November 9, 14:15 EST:** Upon electronic acceptance of the intercept request, Operations immediately dispatched a priority replacement starter bundle (`#35070-R`) from Reno DC to San Francisco via UPS Next Day Air ($4.50 3PL handling + $14.80 air freight) and issued a $25.00 courtesy store credit. Elena received her replacement in San Francisco the next afternoon (November 10).
-4. **November 10:** UPS confirmed physical interception at the Philadelphia hub, relabeled the package, and routed it back to Reno DC on Return-to-Sender (RTS) ground freight ($17.50 intercept fee + $8.40 return freight = $25.90).
-5. **November 13:** In the staged recovery, the original carton returned to Reno. Receiving identified and quarantined the returned supplements for quality-control review under 21 CFR Part 111. QA recorded the available packaging and transit evidence, including the missing thermal history, and applied the scenario's **SOP-QA-402** whole-bundle scrap rule. The original $28.40 kit remained fully consumed in the order ledger; its disposition did not create a second charge for the same goods.
-
-The detailed containment streams below define the execution rules for this recovery sequence.
+After the parcel left Reno, the staged recovery used a return-to-sender request, a replacement shipment, and QA disposition of the returned kit. Sections 6.1–6.3 describe the carrier, product, and customer-resolution workflows; fees and physical outcomes are modeled, not live recovery results.
 
 ### 6.1 Stream 1: In-Flight Package Interception (UPS Delivery Intercept v2)
 
@@ -532,7 +545,7 @@ sequenceDiagram
 
 ### 8.3 Failure & Exception Handling Matrix
 
-Before release dispatch, a partial write or failed read-back blocks release while the coordinator reconciles the two destinations under its confirmed WMS hold. After release dispatch, the facts change: a timeout leaves release status **UNKNOWN** because the WMS may already have cleared the hold. Both destinations must have been verified before that attempt. Poll this operation's hold record, preserve unrelated holds, and escalate an unresolved result. Never infer that the carton is still frozen from a missing response.
+A timeout during hold acquisition must be reconciled before any writes. After release dispatch, a timeout is `RELEASE_UNCONFIRMED`; reconcile this operation’s hold rather than assuming it remains active.
 
 | Phase & Step | Failure Mode / HTTP Status | Idempotency Ledger State | Coordinator Defensive Action | Frontline & Operational Resolution |
 | :--- | :--- | :---: | :--- | :--- |
@@ -625,35 +638,29 @@ Looking across this architectural autopsy, the first three laws govern preventio
 3. **The Law of Urgent Uncertainty:** A network timeout (`504 Gateway Timeout`) is a question, not an excuse to wait. The system must treat unknown outcomes as actionable high-priority exceptions and alert human operators before the warehouse cutoff expires. *(Closes the gap in Section 9: the fifteen-minute clock).*
 4. **The Law of Carrier Bifurcation:** Track the carrier request, electronic acceptance, and confirmed recovery separately. In the pinned HTTP 200 response fixture, `success: true` moves the simulator to `ACCEPTED`. A separate confirmed-return event moves it to `SUCCEEDED`. *(Closes the gap in Section 6: mistaking digital intent for physical recovery).*
 
-These four laws establish the engineering boundaries for order mutations, but their necessity stems from a deeper operational principle. Section 11 concludes with the architectural takeaway on visibility, ownership, and urgency.
+These four laws establish the engineering boundaries for order mutations. Section 11 documents which parts of the design were tested locally and which remain staged or proposed.
 
 ---
 
-## 11. The Fix Is Not Smarter Retries: Closing Takeaway on Visibility, Ownership, and Urgency
+### 10.1 The Fix Is Not Smarter Retries: Closing Takeaway on Visibility, Ownership, and Urgency
 
 *Why distributed order mutations fail at the seams of network uncertainty, and why resilient architecture prioritizes visibility over blind retries.*
 
-Elena Vance's order did not fail because someone typed the wrong address. It failed because Shopify accepted the new address while the warehouse retained the old one, and the one signal that could have reconciled them—a single `504 Gateway Timeout`—was read as a reason to sleep instead of a reason to sound the alarm.
-
-Everything that followed was an expensive consequence of that silent seam: the 6-minute-and-48-second window that expired unnoticed, the $98.60 recovery toll on a $98.00 sale, the cross-country truck rolling to Philadelphia, and the mandatory quarantine of a consumable botanical tincture.
-
-The fix is not smarter retries. Every distributed system will eventually produce a 504, and no architecture removes network uncertainty. What separates a resilient system from a zombie factory is what happens in the seconds after: whether the unknown is made visible, given an owner, and made louder than the clock.
+The operational lesson is to make uncertainty visible, assign an owner, and reconcile before the warehouse cutoff.
 
 > **A timeout is a question. Build the system that answers it before the warehouse does.**
 
-The mark of a mature e-commerce architecture is not that network timeouts never happen—it is building the organizational and technical discipline that treats uncertainty as an operational emergency before the warehouse releases the wave.
-
-The architectural philosophy explains why distributed failures persist unnoticed; transparent verification demonstrates where our models have been empirically proven. Section 12 establishes the formal evidentiary scope separating locally executed test suites from operational deployment specifications.
+Section 11 distinguishes locally executed checks from staged scenarios and proposed deployment controls.
 
 ---
 
-## 12. Six Deliverables, Six Evidence Labels: Offline Verification Scope
+## 11. Six Deliverables, Six Evidence Labels: Offline Verification Scope
 
 *Pairs each claim in this Capstone with how it was checked, from integer-cent ledger arithmetic to staged traces and design specifications.*
 
 A warehouse diagram is a deployment contract, not an execution log. The local coordinator verifies operation ownership, revision checks, and conditional hold acquisition, with selected duplicate, cutoff, reconciliation, and restart cases. It does not execute the complete Shopify–WMS address-update saga, six-field vendor read-backs, lease recovery, or distributed fencing. The matrix below separates those deployment specifications from the local behaviors and arithmetic the repository actually checks.
 
-### 12.1 Evidence Scope & Verification Matrix
+### 11.1 Evidence Scope & Verification Matrix
 
 The cases below illustrate different failures and controls. Order numbers, timings, and costs belong to the named scenarios. The [offline evidence suite](../evidence/README.md) verifies the fixture arithmetic and software behavior identified in each row.
 
@@ -665,6 +672,28 @@ The cases below illustrate different failures and controls. Order numbers, timin
 | **GraphQL Order State Query** | Shopify returned San Francisco as the destination, while the WMS manifest still showed a Philadelphia label. The comparison exposes the state divergence. | Diagnostic example | Section 4.3 |
 | **Carrier Intercept Integration** | The simulator keeps an electronically accepted request pending until a recovery event arrives. The confirmed-return fixture records one $17.50 fee. | Pinned contract checks and local event fixtures | Section 6.1 · [Carrier recovery checks](../evidence/carrier-recovery/summary.md) |
 | **Amazon SQS DLQ Topology** | The proposed queue keeps the operation ID across deliveries, checks the physical outcome before replay, and sends exhausted retries to a dead-letter queue. | Architecture specification | Section 9.3 |
+
+## Quick Reference
+
+### Which State Requires Which Action?
+
+| Observed State | What It Means | Permitted Action |
+|---|---|---|
+| `PENDING` | The mutation is durable but the warehouse outcome is not yet confirmed | Hold all address writes; reconcile the operation-owned hold |
+| `LOCK_ACQUIRED` | The WMS confirmed this operation owns the active queue hold | Validate the requested address and synchronize both destinations |
+| `UNKNOWN / 504` | The transport ended before the authoritative WMS outcome | Escalate immediately; preserve the key and payload; reconcile before retry |
+| `PONR_BREACHED / 422` | The physical warehouse state crossed the mutation boundary | Stop address mutation; move to carrier recovery |
+| `DESTINATION_VERIFIED` | Both Shopify and WMS read-backs match the normalized intent | Release only this operation's hold |
+| `MUTATION_COMPLETED` | Destination parity was verified and the hold release was confirmed | Close the mutation operation |
+| `RELEASE_UNCONFIRMED` | The hold-release result is unknown | Poll the operation-owned hold record; do not infer success from silence |
+
+### What Every Signal Means
+
+- **Shopify `200 OK`:** the storefront accepted the request or query, but that does not prove the warehouse was frozen.
+- **WMS `200 OK`:** the gateway received a request or state read, not necessarily the operation-owned hold outcome.
+- **HTTP `504`:** the answer is unknown; visibility and reconciliation are required.
+- **HTTP `422 PONR_EXCEEDED`:** the parcel crossed the confirmed physical mutation boundary.
+- **A separate carrier event:** electronic intercept acceptance is not proof that the carton was physically recovered.
 
 ---
 

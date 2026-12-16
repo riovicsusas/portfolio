@@ -48,7 +48,7 @@ function renderFlagshipGrid() {
             </div>
           </div>
           <div class="project-card-body">
-            <span class="featured-label-pill"><i class="ph ph-sparkle"></i> Capstone Technical Study</span>
+            <span class="featured-label-pill"><i class="ph ph-sparkle"></i> Capstone Case Study</span>
             <h3 class="project-card-title" style="font-size:20px;">${p.title}</h3>
             <p style="font-size:12px; font-weight:600; color:var(--muted); margin-bottom:10px;">${p.subtitle}</p>
             <p class="project-card-desc">${p.desc}</p>
@@ -56,7 +56,7 @@ function renderFlagshipGrid() {
               ${p.tags.map(t => `<span class="project-card-tag">${t}</span>`).join('')}
             </div>
             <span class="project-card-cta">
-              ${p.loomUrl ? 'Watch Walkthrough &amp; Read Study' : 'Inspect Technical Study &amp; Architecture'} <i class="ph ph-arrow-right"></i>
+              ${p.loomUrl ? 'Watch Walkthrough &amp; Read Study' : 'View Project Details'} <i class="ph ph-arrow-right"></i>
             </span>
           </div>
         </div>
@@ -80,7 +80,7 @@ function renderFlagshipGrid() {
             ${p.tags.map(t => `<span class="project-card-tag">${t}</span>`).join('')}
           </div>
           <span class="project-card-cta">
-            ${p.loomUrl ? 'Watch Walkthrough &amp; Read Study' : 'Inspect Technical Study &amp; Architecture'} <i class="ph ph-arrow-right"></i>
+            ${p.loomUrl ? 'Watch Walkthrough &amp; Read Study' : 'View Project Details'} <i class="ph ph-arrow-right"></i>
           </span>
         </div>
       </div>
@@ -158,18 +158,19 @@ function openProjectDetail(id) {
 
       ${p.objectives?.length ? '<section aria-labelledby="projectObjectivesTitle" style="margin-bottom:28px;"><p id="projectObjectivesTitle" class="modal-section-label" style="font-size:11px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:var(--muted); margin-bottom:12px;">What You Will Learn</p><ul style="display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px; margin:0; padding:0; list-style:none;">' + p.objectives.map((objective, idx) => '<li style="display:flex; gap:10px; align-items:flex-start; padding:12px 14px; border:1px solid rgba(201,183,159,0.18); border-radius:10px; background:rgba(24,51,75,0.58); color:var(--text); font-size:12.5px; line-height:1.55;"><span aria-hidden="true" style="color:var(--gold); font-weight:800;">0' + (idx + 1) + '</span><span>' + objective + '</span></li>').join('') + '</ul></section>' : ''}
 
+      ${p.references?.architectureScope?.length ? `
       <!-- ARCHITECTURE SCOPE & VERIFICATION PILLARS -->
       <div style="margin-bottom:28px;">
         <p class="modal-section-label" style="font-size:11px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:var(--muted); margin-bottom:12px;"><i class="ph ph-shield-check"></i> Architecture Scope &amp; Controls</p>
         <div class="pdf-placeholder-pillars">
-          ${(p.references?.architectureScope?.length ? p.references.architectureScope : (p.tags || []).slice(0, 4).map(tag => ({ name: tag, role: 'Verified operational boundary and workflow control.' }))).map((scope, idx) => `
+          ${p.references.architectureScope.map((scope, idx) => `
           <div class="pillar-box">
             <span class="pillar-num">${String(idx + 1).padStart(2, '0')}</span>
             <h5>${scope.name}</h5>
             <p>${scope.role}</p>
           </div>`).join('')}
         </div>
-      </div>
+      </div>` : ''}
 
       ${p.references?.dependencies?.length ? `
 
@@ -188,7 +189,7 @@ function openProjectDetail(id) {
 
       ${p.id === 'd1-order-lifecycle' ? '<div style="margin:-16px 0 28px;"><p style="font-size:11px; color:var(--muted); margin:0 0 8px;">Select a control to see what it does in this study.</p><div style="display:grid; gap:8px;"><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>01 · Order-state mapping</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Compares Shopify’s visible status with the WMS physical stage. It reveals whether the order is pre-drop, queued, wave-assigned, picked, or manifested—and which changes are still eligible.</p></details><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>02 · Freeze-First coordinator</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Places a Shopify hold, then waits for a verified WMS queue lock. A gateway acknowledgement alone does not clear this gate.</p></details><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>03 · Mutation and PONR guards</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Applies the address or item-change checks while the order is still eligible. At the physical pick scan, it blocks storefront edits and routes the case to recovery.</p></details><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>04 · Scoped release and recovery</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Releases only the hold created by this operation. If the carton has already been picked or manifested, the storefront edit remains closed and carrier recovery is a separate path.</p></details></div></div>' : ''}
 
-      ${p.id === 'd2-routing-spec' ? '<div style="margin:-16px 0 28px;"><p style="font-size:11px; color:var(--muted); margin:0 0 8px;">Select a control to see what it does in this study.</p><div style="display:grid; gap:8px;"><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>01 · Whole-basket stock gate</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Checks whether one fulfillment node can reserve every unit before the router evaluates line-level proximity or creates a split plan.</p></details><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>02 · Delivery-promise guard</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Keeps the comparison honest by rejecting a cheaper one-box plan if its rated service or transit assumption misses the customer's promised window.</p></details><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>03 · Landed-cost comparison</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Prices parcel count, carrier postage, and 3PL handling together, exposing the fixed $2.90 per-extra-carton penalty behind split-shipment leakage.</p></details><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>04 · Split fallback audit</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Retains the least-cost feasible split when no node can consolidate, and emits an auditable record of the stock, promise, cost, and fallback assumptions.</p></details></div></div>' : ''}
+      ${p.id === 'd2-routing-spec' ? '<div style="margin:-16px 0 28px;"><p style="font-size:11px; color:var(--muted); margin:0 0 8px;">Select a control to see what it does in this study.</p><div style="display:grid; gap:8px;"><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>01 · Whole-basket stock gate</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Checks whether one fulfillment node can reserve every unit before the router evaluates line-level proximity or creates a split plan.</p></details><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>02 · Delivery-promise guard</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Keeps the comparison honest by rejecting a cheaper one-box plan if its rated service or transit assumption misses the customer&#39;s promised window.</p></details><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>03 · Landed-cost comparison</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Prices parcel count, carrier postage, and 3PL handling together, exposing the fixed $2.90 per-extra-carton penalty behind split-shipment leakage.</p></details><details style="border:1px solid rgba(201,183,159,0.2); border-radius:9px; background:rgba(24,51,75,0.48); padding:10px 13px;"><summary style="display:flex; justify-content:space-between; gap:12px; cursor:pointer; color:var(--linen); font-size:12px; font-weight:700;"><span>04 · Split fallback audit</span><span aria-hidden="true" style="color:var(--gold);">+</span></summary><p style="margin:9px 0 0; color:var(--text); font-size:12px; line-height:1.6;">Retains the least-cost feasible split when no node can consolidate, and emits an auditable record of the stock, promise, cost, and fallback assumptions.</p></details></div></div>' : ''}
             <!-- PRIMARY: TECHNICAL STUDY VIEWER + SECONDARY: PDF -->
       <div style="display:flex; flex-direction:column; gap:12px; margin-top:4px;">
 
@@ -202,7 +203,7 @@ function openProjectDetail(id) {
                 </svg>
               </div>
               <div>
-                <h4 style="font-size:14px; font-weight:700; color:#FFFFFF; margin-bottom:3px;">${p.dossierUrl && (p.dossierUrl.includes('TechnicalStudy') || p.dossierUrl.includes('MasterDossier')) ? 'Read the Full Technical Study' : 'Read Interactive Specification (.md)'}</h4>
+                <h4 style="font-size:14px; font-weight:700; color:#FFFFFF; margin-bottom:3px;">${p.dossierLabel ? `Read the ${p.dossierLabel}` : p.dossierUrl && (p.dossierUrl.includes('TechnicalStudy') || p.dossierUrl.includes('MasterDossier')) ? 'Read the Full Technical Study' : 'Read Interactive Specification (.md)'}</h4>
                 <p style="font-size:12px; color:var(--muted); margin:0; line-height:1.5;">Interactive Markdown Viewer &middot; Print-Ready &middot; One-Click Save as PDF</p>
               </div>
             </div>
@@ -214,7 +215,7 @@ function openProjectDetail(id) {
               onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 4px 18px rgba(86,103,70,0.55)'"
               onmouseout="this.style.transform=''; this.style.boxShadow='0 2px 12px rgba(86,103,70,0.4)'"
             >
-              Read Technical Study
+              ${p.dossierLabel ? `Read ${p.dossierLabel}` : 'Read Technical Study'}
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
               </svg>
