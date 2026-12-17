@@ -1,8 +1,8 @@
 # Multi-Node Routing: Why the Closest Node Wasn't Cheapest
 
-## Recruiter Brief
-
 > **Independent modeled case study — not a live merchant order or carrier quote.** Inventory, rates, package fit, and delivery-promise details are declared scenario inputs.
+
+## Recruiter Brief
 
 ### Case study snapshot
 

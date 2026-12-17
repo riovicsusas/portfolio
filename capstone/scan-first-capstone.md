@@ -1,8 +1,8 @@
 # Asynchronous Order Mutation
 
-## Recruiter Brief
-
 > **Independent simulated case study — not a live incident or production integration.** Order details, timestamps, carrier events, and financial outcomes are scenario inputs.
+
+## Recruiter Brief
 
 ### Case study snapshot
 

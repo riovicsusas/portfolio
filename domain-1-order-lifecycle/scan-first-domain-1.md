@@ -1,8 +1,8 @@
 # Order Lifecycle and Safe Address Changes
 
-## Recruiter Brief
-
 > **Independent simulated case study — not a live incident or production integration.** Order #18404, its timeline, and its customer details are scenario inputs.
+
+## Recruiter Brief
 
 ### Case study snapshot
 
