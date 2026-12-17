@@ -2,13 +2,7 @@
 
 **Why a calm status label in Shopify Admin fooled operations on an expedited supplement order, how three hidden system gaps create interstate mis-shipments, and how a physical-lock coordinator replaced dashboard guesswork.**
 
----
-
-## The Short Version
-
-Order **#18404** is 11 minutes old, and Shopify Admin says **`In Progress`**. But expedited shipping sent it to Allentown's warehouse queue 72 seconds after checkout, leaving the address-change ticket 588 seconds inside the queue. In this modeled scenario, a proposed coordinator confirms a physical WMS lock, updates the address, and releases the order with the corrected destination.
-
-This study explains why Shopify status, HTTP responses, and the standard 15-minute buffer can fail to reveal the warehouse's physical state. The incident timeline and financial impact are modeled; 34 coordinator checks ran locally, but no live Shopify or ShipBob integration was tested.
+> **Modeled case study:** Order #18404 and its timeline are scenario inputs. The coordinator checks ran locally; no live Shopify or ShipBob integration was tested.
 
 ---
 
@@ -25,12 +19,6 @@ This study explains why Shopify status, HTTP responses, and the standard 15-minu
 - **CASS / DPV:** USPS address verification that validates delivery points and appends ZIP+4 codes.
 - **Idempotency key:** a unique token ensuring retried deliveries never execute the same mutation twice.
 - **ATS (Available-to-Sell):** unreserved inventory available at a warehouse node.
-
-## Project Snapshot
-
-- **Sandbox:** Synapse Botanicals is the modeled merchant; Order #18404 and its timeline are scenario details, not production telemetry.
-- **My contribution:** Designed the lock-before-mutate workflow and implemented a local SQLite coordinator simulation with virtual WMS state. Validated it with 34 local functional checks covering operation ownership, cutoff races, uncertain outcomes, scoped hold release, and restart recovery.
-- **Evidence boundary:** The coordinator simulation and cost arithmetic run locally. Shopify/ShipBob integration, incident timings, and annual-loss figures are modeled, not production observations.
 
 Need a quick lookup table instead of the narrative? Jump to [Quick Reference](#quick-reference) near the end.
 

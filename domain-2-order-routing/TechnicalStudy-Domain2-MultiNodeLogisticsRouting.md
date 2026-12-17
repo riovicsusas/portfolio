@@ -6,14 +6,6 @@
 
 ---
 
-## The Short Version
-
-Sarah Jenkins places a three-unit order in Bethlehem, PA. Allentown sits only 12 miles away and holds the two stick packs, but it has **zero tincture stock**. **Reno is the sole facility with the Adaptogen Tincture**, and because it also has both stick packs, it can fulfill the complete three-unit basket. A closest-stocked, per-line routing rule ignored that basket-level fact and dispatched one local parcel plus one mandatory Reno parcel: **$22.90** total. Whole-basket allocation ships all three units from Reno in one parcel: **$14.60** total, saving **$8.30** or **36.2%**.
-
-The failure is not a software crash or an inventory outage. It is a routing heuristic that optimizes each SKU instead of the basket, ignores the fixed carton and handling penalty, and never asks whether one eligible node can fulfill the order in a single parcel.
-
-This study models the Bethlehem basket, a 500-order paired cohort, and a basket-first routing model. The basket, stock positions, zone rates, handling terms, and delivery-promise assumptions are declared inputs. The offline freight suite verified 15 checks with 0 failures and 1 carrier-rate/ZIP-zone skip.
-
 ## Words You'll See
 
 - **ATP (Available-to-Promise):** unreserved inventory that a node can commit to an order.
