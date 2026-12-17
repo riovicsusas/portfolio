@@ -552,8 +552,8 @@ Ground-truth evidence reports, companion studies, and regulatory references supp
 - [Reproducible Evidence Suite](../evidence/README.md) — suite overview and local execution guide.
 
 ### Companion Study Cross-References (Capstone — Order #35070)
-- **Timeout & Cutoff Failure Chain:** [Capstone Sections 3–5](../capstone/TechnicalStudy-Capstone-AsynchronousOrderMutation.md) trace Order `#35070` after a swallowed `504` gateway timeout crossed Reno's `13:42` automated wave cutoff and `13:45` physical pick scan.
-- **Kit Recovery & Replacement Economics:** [Capstone Section 7.1](../capstone/TechnicalStudy-Capstone-AsynchronousOrderMutation.md#71-baseline-vs-dual-fulfillment-recovery-ledger) applies the same `$8.50` Focus Stick unit cost inside a `$28.40` combination bundle (`$8.50` sticks + `$12.50` tincture + `$7.00` tumbler + `$0.40` kitting materials) under `SOP-QA-402`, where a `$98.60` replacement recovery cost swings a `$54.76` baseline contribution to `−$43.84`.
+- **Timeout & Cutoff Failure Chain:** [Capstone Sections 2–3](../capstone/TechnicalStudy-Capstone-AsynchronousOrderMutation.md) trace Order `#35070` after a swallowed `504` gateway timeout crossed Reno's `13:42` automated wave cutoff and `13:45` physical pick scan.
+- **Kit Recovery & Replacement Economics:** [Capstone Section 4.4](../capstone/TechnicalStudy-Capstone-AsynchronousOrderMutation.md#71-baseline-vs-dual-fulfillment-recovery-ledger) applies the same `$8.50` Focus Stick unit cost inside a `$28.40` combination bundle (`$8.50` sticks + `$12.50` tincture + `$7.00` tumbler + `$0.40` kitting materials) under `SOP-QA-402`, where a `$98.60` replacement recovery cost swings a `$54.76` baseline contribution to `−$43.84`.
 
 ### Regulatory References
 - [FDA 21 CFR Part 111, Subpart N (eCFR)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-111/subpart-N) — cGMP requirements governing returned dietary supplement quarantine, material review, and QC disposition (`Sections 111.515–111.525`).
