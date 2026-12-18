@@ -6,6 +6,12 @@ Use this plan after completing Domain 1: **Order Lifecycle and Warehouse Excepti
 
 The goal is not to memorize Shopify, ShipBob, or WMS terminology. The goal is to understand how independent systems fail, retry, disagree, and recover. Your strongest advantage will come from explaining how operational controls protect an order as it moves from checkout to physical fulfillment.
 
+## Current Case Anchor and Evidence Boundary
+
+This plan follows the modeled Order **#18404** address-change scenario: checkout is around `10:03:00`; expedited fulfillment reaches the Allentown WMS queue at `10:04:12`; support receives the address-change ticket at `10:14:00`; the WMS lock is confirmed at `10:14:18`; and release is confirmed at `10:16:13`.
+
+Keep the clocks separate: the workflow lasts **133 seconds** from ticket intake to release confirmation; **18 seconds** pass before the physical lock is confirmed, and **115 seconds** pass after that lock. The ticket arrives **588 seconds** after WMS drop, while the lock is confirmed at **606 seconds**. The 600-second figure is a design budget, not a guaranteed safe editing window. The 34 coordinator checks exercise a local SQLite/WMS simulator; they do not verify live Shopify or ShipBob operations.
+
 ## Priority Order
 
 ### 1. Distributed Workflow Fundamentals
@@ -53,17 +59,20 @@ Master:
 
 Understand the Point of No Return (PONR):
 
-- The order may be mutable at the storefront
-- The warehouse may require a queue lock
-- A wave allocation may close SKU edits
-- A physical pick may close storefront mutation
-- Carrier manifesting may leave only intercept or reverse logistics
+- **Stage 0 — Pre-Drop:** the WMS has no order record yet; storefront edits remain within the modeled pre-export path.
+- **Stage 1 — In Queue:** the WMS has the order; confirm an operation-owned queue lock before mutation.
+- **Stage 2 — Wave Batch:** SKU swaps are closed at wave allocation. An address correction needs an authenticated WMS supervisor freeze before picking.
+- **Stage 3 — Picked / Packed:** the first physical pick scan closes storefront mutation. Check whether the parcel is still in warehouse custody before deciding the recovery path.
+- **Stage 4 — Manifested:** distinguish a parcel still on the dock from one handed to the carrier. Warehouse retrieval may remain possible before handoff; carrier recovery applies after handoff.
+
+Keep the **automated wave cutoff** separate from the **physical-pick PONR**. They are different events and have different recovery options.
 
 Recommended practice:
 
-- Expand the Domain 1 state model from Pre-Drop through Manifested
-- Define each stage's permitted mutations
-- Document the physical event that closes each mutation
+- Rebuild the five-stage matrix using the current names: Pre-Drop, In Queue, Wave Batch, Picked / Packed, and Manifested.
+- For each stage, record the permitted address and SKU actions, required authority, and evidence needed to proceed.
+- Mark wave allocation as the automated SKU-change cutoff and the first physical pick as the hard storefront-mutation boundary.
+- Add a separate branch for warehouse retrieval before carrier handoff and carrier recovery after handoff.
 
 ### 3. API and Integration Analysis
 
@@ -84,6 +93,10 @@ Important distinction:
 - `504 Timeout` means `PENDING / UNKNOWN`, not necessarily failure
 - `422 PONR_EXCEEDED` means a physical boundary was crossed
 - `SHIPMENT_ON_HOLD` requires the expected warehouse state and operation ownership
+
+For a production-ready address change, treat the Shopify write and WMS destination update as separate effects. Read back both destinations against the same normalized intent before releasing the operation-owned hold. A storefront read-back alone does not prove that the warehouse has the updated address.
+
+Treat this as a production-readiness question when studying the dossier: the local coordinator checks do not exercise a live Shopify-to-WMS destination update or vendor-side lock.
 
 Recommended practice:
 
@@ -288,15 +301,16 @@ Use 45-minute study blocks:
 
 ### Week 1: State machines
 
-- Model stages 0 through 4 explicitly
-- Add invalid-transition checks
-- Define which mutations remain valid at each stage
+- Rebuild the current five-stage order/warehouse matrix.
+- Mark valid address edits, SKU swaps, holds, and recovery actions at each stage.
+- Test invalid transitions, especially SKU changes after wave allocation and storefront edits after physical pick.
 
 ### Week 2: Cutoffs and shipping priority
 
-- Model standard versus expedited timing
-- Add fraud-clear and WMS-drop events
-- Identify when dashboard order age misleads operators
+- Reconstruct Order #18404 from checkout through queue re-entry.
+- Compare the 15-minute standard edit policy with the expedited WMS drop at `10:04:12`.
+- Explain why the ticket at `10:14:00` is 588 seconds into the WMS queue and why the 600-second design budget is not a guaranteed buffer.
+- Calculate the 133-second full workflow, 18-second time to lock confirmation, and 115 seconds after lock confirmation.
 
 ### Week 3: Idempotency
 
@@ -312,29 +326,31 @@ Use 45-minute study blocks:
 
 ### Week 5: Physical boundaries
 
-- Model wave allocation
-- Model physical pick
-- Model manifested state
-- Test the behavior at each PONR boundary
+- Model wave allocation and the first physical pick as separate boundaries.
+- Allow only an authenticated supervisor-gated address correction in the wave-to-pick window; close SKU swaps at wave allocation.
+- Add a post-pick branch that checks custody: warehouse retrieval before carrier handoff, carrier recovery after handoff.
+- Test each boundary with explicit state and ownership evidence.
 
 ### Week 6: Observability
 
-- Create a reconciliation report
-- Correlate Gorgias, Shopify, coordinator, and WMS events
-- Reproduce `200`, `504`, and `422 PONR_EXCEEDED` behavior
+- Create a reconciliation report for Gorgias, Shopify, coordinator, and WMS events.
+- Compare the normalized address stored in Shopify with the WMS destination before release.
+- Reproduce `200`, `504`, and `422 PONR_EXCEEDED`; explain why receipt, unknown outcome, and physical rejection mean different things.
 
 ### Week 7: Restart recovery
 
 - Stop and restart the coordinator
 - Resume the original operation
 - Prove no competing hold or mutation is created
+- Run `node evidence/latency/coordinator_simulator.js` from the repository root and distinguish functional checks from local timing measurements.
 
 ### Week 8: Incident presentation
 
 - Write a one-page incident SOP
 - Define escalation thresholds
-- Present what happened, how the control worked, and why it mattered
-- State all simulation and evidence boundaries honestly
+- Present what happened, which clock mattered, how the physical lock changed the decision, and why it mattered.
+- Explain which parts are staged scenario inputs, which behaviors the local simulator checks, and which live integrations remain unverified.
+- Rehearse answers about the 600-second budget, physical pick, custody, and cross-system read-back.
 
 ## Evidence Habit for Every Study
 
@@ -353,11 +369,16 @@ This makes each study credible and prepares you for architecture reviews, incide
 At the end of this plan, you should be able to explain:
 
 - Why a green storefront status does not prove warehouse action
+- Why the 133-second workflow and 18-second lock confirmation describe different intervals
+- Why the 600-second figure is a planning budget rather than a promised edit window
 - How a hold moves across separate systems
+- Why Shopify and WMS destination read-backs are both needed before release
 - Why HTTP success is not the same as physical execution
 - Why retries require operation identity
 - How PONR closes mutations
+- Why wave allocation and physical pick are separate boundaries
+- Which recovery option remains before and after carrier handoff
 - How to distinguish confirmed, unknown, stale, failed, and unowned outcomes
 - How to document modeled evidence without overstating production capability
 
-The existing 34-check Domain 1 simulation is already stronger than many portfolio projects. The next step is to improve its coverage, recovery behavior, and explanation quality rather than expanding into unrelated technologies.
+The checked-in 34 functional checks verify selected behavior in a local SQLite coordinator and virtual WMS. The next step is to explain each assertion, identify gaps such as live Shopify/WMS destination synchronization, and practice a realistic verification plan for an authorized integration environment.

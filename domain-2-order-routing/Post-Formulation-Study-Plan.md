@@ -6,6 +6,12 @@ Use this plan after completing Domain 2: **Multi-Node Logistics Routing and Frei
 
 The goal is not to memorize carrier zones or rerun the same $8.30 calculation from memory. The goal is to understand how routing engines choose a fulfillment plan from inventory, parcel count, carrier cost, delivery promise, package constraints, and service level. Your strongest advantage will come from explaining why the cost of the whole basket matters more than the distance of one item.
 
+## Current Case Anchor and Evidence Boundary
+
+The modeled basket contains **two Focus Stick Packs and one Adaptogen Tincture** for Bethlehem, PA. Nearby Allentown has the two sticks and no tincture; Reno is the only tincture source and also has the sticks. The declared comparison is **$22.90 for two parcels versus $14.60 for one Reno parcel**, an **$8.30** difference, assuming the same delivery promise and fixed rates. In particular, Reno postage is held at **$10.50** as the parcel grows from one unit to three; actual weight, dimensions, or service changes could cause a re-rate.
+
+The separate 500-order fixture produces **$997.40** modeled savings. The **$728,102/year** scale projection carries the cohort average into a hypothetical annual volume; neither figure is observed merchant savings. The freight suite currently reports 15 passed checks and one skipped independent rate/ZIP-zone verification. It does not validate live ATP, carrier rates, package fit, or delivery promises.
+
 ## Priority Order
 
 ### 1. Distributed Inventory Fundamentals
@@ -88,7 +94,7 @@ Use the declared fee structure as a calculation model:
 
 Recommended practice:
 
-- Reproduce every Bethesda basket number in a spreadsheet or script
+- Reproduce every Bethlehem basket number in a spreadsheet or script
 - Change the Reno freight input and observe the plan total
 - Compare two local parcels with one cross-country parcel
 - Test the Reno Priority Mail disadvantage
@@ -194,6 +200,10 @@ Master:
 - Audit and change control
 
 A backorder or cross-dock transfer can be better than an avoidable split, but it must pass a cost and customer-promise comparison. A controlled split should remain an explicit fallback, not the default result of per-line proximity ranking.
+
+Before calling a split feasible, confirm that every requested SKU is available somewhere in the chosen set of nodes. If a SKU is unavailable at every node, splitting the order does not solve the stockout; model a different source, replenishment, or an authorized backorder. Practice a genuinely fragmented-stock case separately from the Bethlehem fixture.
+
+For the Bethlehem inventory specifically, if Reno loses its only tincture and Allentown still has none, neither node can fulfill that tincture. Do not present an Allentown/Reno split as an immediate solution unless the scenario adds another tincture source or explicitly allows a partial shipment.
 
 ## Tools to Learn
 
@@ -331,6 +341,7 @@ Use 45-minute study blocks:
 - Model Allentown Zone 2 and Reno Zone 8 Ground freight
 - Compare Ground and Priority rates
 - Test both plans against the same delivery window
+- Explain that the Bethlehem fixture holds Reno's $10.50 Ground postage constant for one and three units; re-rate when weight, dimensions, service, or package limits change.
 - Mark every package or tariff assumption as modeled
 
 ### Week 5: Priority Mail stress tests
@@ -353,15 +364,16 @@ Use 45-minute study blocks:
 - Lock the selected inventory reservation
 - Prevent competing reservations
 - Resume one routing operation after an interrupted process
+- Model a valid split only when each order line can be sourced from the selected nodes; distinguish a true fragmented-stock case from a total stockout.
 - Explain when re-querying ATP is mandatory
 
 ### Week 8: 500-order evidence and presentation
 
-- Run the freight suite
+- Run `node evidence/freight/calculate_freight.js` from the repository root; use `node evidence/run_all.js` to reproduce all current evidence workstreams.
 - Explain 657 versus 541 parcels
 - Explain $997.40 in modeled savings
 - Present $728,102 as a conditional planning estimate
-- State the 15 passed, 0 failed, 1 skipped evidence boundary
+- State the latest recorded result and the one independent rate/ZIP-zone skip; separate fixture checks from live routing or carrier validation
 
 ## Evidence Habit for Every Study
 
@@ -381,6 +393,7 @@ At the end of this plan, you should be able to explain:
 
 - Why Reno is the sole tincture source in the fixture
 - Why Allentown's proximity does not produce the lower-cost plan
+- Why the modeled $8.30 difference depends on fixed Reno postage and an unchanged delivery promise
 - How 3PL handling is calculated
 - How carrier freight changes each parcel plan
 - Why an equal delivery promise is required before comparing options
@@ -390,4 +403,4 @@ At the end of this plan, you should be able to explain:
 - How to explain $997.40 as a modeled 500-order result
 - How to document evidence without overstating live carrier or 3PL capability
 
-The existing 15-check freight suite is a strong modeled foundation. The next step is to improve live tariff validation, real ATP integration, package re-rating, and the explanation of why a split is justified or avoidable.
+The 15-check freight suite verifies declared fixture calculations, not live fulfillment. The next learning step is to build a defensible validation plan for reservation-time ATP, carrier rating, package fit, and service promises, then explain when a split is truly feasible and justified.
